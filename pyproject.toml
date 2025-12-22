@@ -20,6 +20,7 @@ dependencies = [
 development = [
     "pre-commit",
     "build",
+    "twine",
 ]
 all = ["bindfit[development]"]
 
