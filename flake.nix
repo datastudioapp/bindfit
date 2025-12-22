@@ -17,6 +17,7 @@
     in {
       devShells.default = pkgs.mkShell {
         buildInputs = [
+          pkgs.rq  # Required for install_dev_requirements script
           pkgs.pre-commit
           pkgs.python310
           pkgs.python310Packages.numpy
