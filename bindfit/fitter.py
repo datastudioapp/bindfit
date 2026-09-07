@@ -165,6 +165,10 @@ class Fitter:
         self.coeffs = None
         self.molefrac = None
 
+        # Used for ridge regression
+        self.ridge = False
+        self.lam = 3e-4
+
     def _preprocess(self, ydata):
         # Preprocess data based on Fitter options
         # Returns modified processed copy of input data
@@ -191,6 +195,8 @@ class Fitter:
         xdata=None,
         ydata=None,
         method="Nelder-Mead",
+        ridge=False,
+        lam=3e-5,
     ):
         """Fit data given initial parameter guesses.
 
@@ -209,6 +215,10 @@ class Fitter:
             (used with save=False for Monte Carlo error calculation)
         method : `string`, optional
             The fitting method to use.
+        ridge : bool, optional
+            Enable ridge regression.
+        lam : float, optional
+            Ridge strength.
 
         Notes
         -----
@@ -230,6 +240,9 @@ class Fitter:
         x = self.xdata if xdata is None else xdata
         y = self._preprocess(self.ydata if ydata is None else ydata)
 
+        # Update ridge regression parameters
+        self.ridge = ridge
+        self.lam = lam
         # Sort parameter dict into ordered array of parameters and bounds
         p = []
         b = []
@@ -249,7 +262,9 @@ class Fitter:
         def objective(q):
             try:
                 with np.errstate(all="ignore"):
-                    ssr = self.function.objective(to_linear(q), x, y, True)
+                    ssr = self.function.objective(
+                        to_linear(q), x, y, True, ridge=ridge, lam=lam
+                    )
             except np.linalg.LinAlgError:
                 # The model cannot be solved here, so move away
                 return np.inf
@@ -305,7 +320,13 @@ class Fitter:
             coeffs,
             molefrac,
         ) = self.function.objective(
-            result.x, x, y, scalar=False, ydata_init=ydata_init
+            result.x,
+            x,
+            y,
+            scalar=False,
+            ydata_init=ydata_init,
+            ridge=ridge,
+            lam=lam,
         )
 
         # Postprocessing
@@ -344,6 +365,8 @@ class Fitter:
         results["params"] = self.function.format_params(
             params_init, result.x, err
         )
+
+        results["ridge"] = {"ridge_bool": ridge, "lambda": lam if ridge else None}
 
         if save:
             # Save fit results dict to object instance
@@ -512,11 +535,14 @@ class Fitter:
                 scalar=False,
                 ydata_init=ydata_init,
                 fit_coeffs=coeffs,
+                ridge=self.ridge,
+                lam=self.lam,
             )
             fit_shift = self._postprocess(self.ydata, fit_shift_norm)
 
             # Calculate partial differential
             # Flatten numerator into 1D array (TODO: is this correct?)
+            # Add some small error to prevent div by 0
             num = (fit_shift - fit).flatten()
             denom = pi_shift - pi
             with np.errstate(divide="ignore", invalid="ignore"):

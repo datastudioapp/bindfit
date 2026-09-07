@@ -1,9 +1,8 @@
 import pandas as pd 
 import numpy as np
 import bindfit
-import pprint
 
-def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str, method: str, normalise: bool, flavour: str, dilute: bool, params: dict) -> dict:
+def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str, method: str, normalise: bool, flavour: str, dilute: bool, params: dict, ridge:bool=False, lam: float=3e-5) -> tuple[dict, bindfit.fitter.Fitter]:
     """Run bindfit on a given input file.
 
     Parameters
@@ -29,8 +28,8 @@ def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str
 
     Returns
     -------
-    dict
-        Fitting summary
+    tuple
+        Fitting summary and fitter.
     """
 
     # Load raw data
@@ -49,7 +48,7 @@ def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str
         data, function, normalise=normalise, params=params, dilution_correction=dilute
     )
 
-    fitter.run_scipy(params, method=method)
+    fitter.run_scipy(params, method=method, ridge=ridge, lam=lam)
 
     summary = {
         "fitter": fitter_name,

@@ -163,6 +163,8 @@ class BindingMixin:
         scalar=True,
         ydata_init=None,
         fit_coeffs=None,
+        ridge=False,
+        lam=3e-5,
         *args,
         **kwargs,
     ):
@@ -178,28 +180,32 @@ class BindingMixin:
             return np.inf
 
         try:
-            # Calculate predicted HG complex concentrations for this set of
-            # parameters and concentrations
             molefrac_raw, molefrac = self.f(
                 params, xdata, flavour=self.flavour
             )
 
             if self.normalise:
-                # Don't fit first H column if initial values subtracted
                 molefrac_raw = molefrac_raw[1:]
 
             if fit_coeffs is not None:
                 coeffs_raw = fit_coeffs
+            elif ridge:
+                A = molefrac_raw.T
+                B = ydata.T
+
+                ATA = A.T @ A
+                scale = np.mean(np.diag(ATA))
+                alpha = lam * scale
+
+                ATA_reg = ATA + alpha * np.eye(A.shape[1])
+                ATB = A.T @ B
+
+                coeffs_raw = np.linalg.solve(ATA_reg, ATB)
             else:
-                # Solve by matrix division - linear regression by least
-                # squares. This is equivalent to
-                # << coeffs = molefrac\ydata (EA = HG\DA) >>
-                # in Matlab
                 coeffs_raw = least_squares(molefrac_raw, ydata)
+
         except np.linalg.LinAlgError:
             if scalar:
-                # Keep the optimiser away from constants where the model
-                # overflows or np.roots fails
                 return np.inf
             raise
 
