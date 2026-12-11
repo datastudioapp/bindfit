@@ -281,6 +281,14 @@ def _check_data(data, levels):
         raise ValueError(f"Data index must have {levels} level(s)")
     if data.shape[1] < 1 or len(data) < 2:
         raise ValueError("Data must have a signal column and two rows")
+    values = np.concatenate(
+        [
+            data.to_numpy(dtype=float).ravel(),
+            data.index.to_frame().to_numpy(dtype=float).ravel(),
+        ]
+    )
+    if not np.isfinite(values).all():
+        raise ValueError("Data and concentrations must be finite numbers")
 
 
 def _add_index_level(data, position):

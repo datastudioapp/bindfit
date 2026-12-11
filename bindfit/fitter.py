@@ -89,6 +89,19 @@ class Fitter:
         "uv_coek": ["h", "hs", "he"],
     }
 
+    # L-BFGS-B stops when an iteration lowers the SSR by at most this
+    # fraction. The SSR of the example data has rounding noise of 1e-15 to
+    # 1e-13 of its value near the optimum, so this is well above the noise
+    # and well below any change that moves a constant by 0.01%.
+    LBFGSB_FTOL = 1e-10
+    # Or when no gradient entry of the scaled SSR is above this, i.e. a 1%
+    # change in a log-space constant changes the SSR by at most 1e-8
+    LBFGSB_GTOL = 1e-6
+    # Lowest SSR scale, as a fraction of the sum of squares of the data S.
+    # Rounding noise in the SSR is about 2 * 2.2e-16 * sqrt(SSR * S), which
+    # at this floor is 4e-12 of the SSR, still below LBFGSB_FTOL.
+    LBFGSB_SCALE_FLOOR = 1e-8
+
     # Coefficient names where they differ from the species names
     MODEL_COEFFS_NAMES = {
         "nmr_dimer": ["monomer", "aggregate"],
@@ -209,7 +222,8 @@ class Fitter:
         Raises
         ------
         ValueError
-            If a constant that must be positive ends at 0 or less. This
+            If no constants the optimiser tries give a finite fit, or if a
+            constant that must be positive ends at 0 or less. The second
             happens with L-BFGS-B from a start of 0 or less.
         """
         # Set input data
@@ -233,8 +247,12 @@ class Fitter:
             return q
 
         def objective(q):
-            with np.errstate(all="ignore"):
-                ssr = self.function.objective(to_linear(q), x, y, True)
+            try:
+                with np.errstate(all="ignore"):
+                    ssr = self.function.objective(to_linear(q), x, y, True)
+            except np.linalg.LinAlgError:
+                # The model cannot be solved here, so move away
+                return np.inf
             # Non-finite SSR sorts wrongly in Nelder-Mead
             return ssr if np.isfinite(ssr) else np.inf
 
@@ -244,16 +262,22 @@ class Fitter:
 
         # Run optimizer
         tic = time.perf_counter()
+        bounds = b if any(v is not None for v in np.ravel(b)) else None
         # Finite differences at an infinite SSR give NaN gradients
         with np.errstate(invalid="ignore"):
-            result = scipy.optimize.minimize(
-                objective,
-                p,
-                bounds=b if any(v is not None for v in np.ravel(b)) else None,
-                method=method,
-                tol=1e-18,
-                options=options,
-            )
+            if method == "L-BFGS-B":
+                result = self._run_lbfgsb(
+                    objective, p, bounds, np.sum(np.square(y))
+                )
+            else:
+                result = scipy.optimize.minimize(
+                    objective,
+                    p,
+                    bounds=bounds,
+                    method=method,
+                    tol=1e-18,
+                    options=options,
+                )
         toc = time.perf_counter()
         result.x = to_linear(result.x)
 
@@ -261,6 +285,12 @@ class Fitter:
             raise ValueError(
                 f"{method} ended with a constant of 0 or less - start each "
                 "constant above 0"
+            )
+
+        if not np.isfinite(result.fun):
+            raise ValueError(
+                f"{method} found no constants that give a finite fit - check "
+                "that the data are finite and try other start values"
             )
 
         # Calculate fitted data with optimised parameters.
@@ -324,6 +354,65 @@ class Fitter:
         else:
             # Return results dict without saving
             return results
+
+    def _run_lbfgsb(self, objective, params, bounds, data_scale):
+        """Run L-BFGS-B with tolerances relative to the SSR.
+
+        scipy's L-BFGS-B stops when (f_k - f_k+1) / max(|f_k|, |f_k+1|, 1)
+        is at most ftol, or when the largest projected gradient entry is at
+        most gtol. For an SSR below 1 both tests are absolute, so one
+        tolerance stops a fit early at one data scale and runs it into
+        rounding noise at another. Rounding noise ends the fit with an
+        "ABNORMAL" line search, and 1e-13 changes in the start values decide
+        which way it goes.
+
+        Each run divides the SSR by its value at the start, so both tests
+        are relative. A second run starts where the first ends, so its SSR
+        is close to 1 near the optimum. Where the model fits the data
+        exactly, the SSR is rounding noise, so the scale stays above
+        `LBFGSB_SCALE_FLOOR` times the sum of squares of the data.
+
+        Gradients are central differences with a step relative to each
+        parameter, cbrt(machine epsilon) * max(1, |x|). They are more
+        accurate than scipy's default forward differences with an absolute
+        step of 1e-8.
+
+        Parameters
+        ----------
+        objective : `callable`
+            SSR as a function of the parameters in optimiser space.
+        params : `ndarray`
+            Initial values in optimiser space.
+        bounds : `list` or None
+            [min, max] bounds in optimiser space.
+        data_scale : `float`
+            Sum of squares of the data the SSR is found for.
+
+        Returns
+        -------
+        result : `scipy.optimize.OptimizeResult`
+            Result of the second run, with `fun` as the SSR.
+        """
+        floor = self.LBFGSB_SCALE_FLOOR * data_scale
+        start = params
+        for _ in range(2):
+            ssr = objective(start)
+            scale = ssr if np.isfinite(ssr) and ssr > 0 else 1.0
+            scale = max(scale, floor)
+            result = scipy.optimize.minimize(
+                lambda q, scale=scale: objective(q) / scale,
+                start,
+                method="L-BFGS-B",
+                jac="3-point",
+                bounds=bounds,
+                options={
+                    "ftol": self.LBFGSB_FTOL,
+                    "gtol": self.LBFGSB_GTOL,
+                },
+            )
+            result.fun = result.fun * scale
+            start = result.x
+        return result
 
     def _optimiser_space(self, params, bounds):
         """Return initial values and bounds in the space the optimiser uses.
