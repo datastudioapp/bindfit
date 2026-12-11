@@ -302,3 +302,38 @@ def test_dimer_keeps_precision(x):
     rows, _ = fc.nmr_dimer([x], np.array([[1.0], [1.0]]))
 
     np.testing.assert_allclose(rows[:, 0], [float(h), float(hs), float(he)], rtol=1e-13)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1 + 1e-13, 1 - 1e-13])
+@pytest.mark.parametrize("signal_scale", [1e-4, 1.0, 1e4])
+@pytest.mark.parametrize("normalise", [True, False])
+def test_lbfgsb_converges_at_any_data_scale(normalise, signal_scale, scale):
+    # Scaling the signals scales the SSR by its square, from 1e-11 to 1e5
+    data = aggregation_nmr() * signal_scale
+
+    result = bindfit.fit_aggregation(
+        data,
+        "nmrdimer",
+        {"ke": {"init": 100.0 * scale}},
+        method="L-BFGS-B",
+        normalise=normalise,
+    )
+
+    assert result["fit"]["success"], result["fit"]["message"]
+    # MATLAB fitbindingaggNMR1 result
+    assert result["fit"]["params"]["ke"]["value"] == pytest.approx(10.340729, rel=1e-6)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1 + 1e-13, 1 - 1e-13])
+def test_lbfgsb_converges_on_ic50_data(scale):
+    data = pd.read_csv("tests/ic50/testic50.csv").drop(columns="none").set_index("conc")
+    constants = {"hillslope": {"init": -1.0 * scale}, "logic50": {"init": -2.0 * scale}}
+
+    lbfgsb = bindfit.fit_ic50(data, constants, method="L-BFGS-B")
+    nelder_mead = bindfit.fit_ic50(data, constants)
+
+    assert lbfgsb["fit"]["success"], lbfgsb["fit"]["message"]
+    for name in ("hillslope", "logic50"):
+        assert lbfgsb["fit"]["params"][name]["value"] == pytest.approx(
+            nelder_mead["fit"]["params"][name]["value"], rel=1e-5
+        )

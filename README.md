@@ -54,8 +54,19 @@ linearly - Nelder-Mead moves it above 0, but L-BFGS-B cannot and raises `ValueEr
 `result["fit"]["success"]` and `result["fit"]["message"]` hold the optimiser's own report.
 Nelder-Mead runs to a tolerance of 1e-18, so it often stops at its limit of 200 evaluations for
 each constant and reports `success` as `False`, with the message "Maximum number of function
-evaluations has been exceeded". A `False` from L-BFGS-B, e.g. with an "ABNORMAL" message, means
-the fit stopped early.
+evaluations has been exceeded".
+
+L-BFGS-B stops when an iteration lowers the SSR by at most 1e-10 of its value, or when its slope
+is at most 1e-6 of its value per unit of each parameter. For a constant fitted as its log, that is a
+1% change that changes the SSR by at most 1e-8 of its value. The SSR is scaled to its value
+at the start, and a second run from the end of the first makes both tests relative to the SSR at
+the optimum. So the result does not depend on the scale of the data. Below 1e-8 of the sum of
+squares of the data, the tests are relative to that amount. A `False` from L-BFGS-B, e.g. with an
+"ABNORMAL" message, means the fit stopped early, usually where the data do not fix a constant.
+
+The model or the linear solve can fail for extreme constants, e.g. when KE overflows. The fit
+then treats the SSR as infinite and moves away. If no constants give a finite SSR, the fit raises
+`ValueError`. Data and concentrations must be finite.
 
 Errors are `None` when they cannot be found, e.g. when a constant has no effect on the fit.
 
