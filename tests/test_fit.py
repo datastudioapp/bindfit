@@ -269,6 +269,29 @@ def test_aggregation_with_dilution_and_normalise():
     assert_curve_meets_fit(result)
 
 
+def test_aggregation_dilution_correction_recovers_constants():
+    true = {"ke": 300.0, "rho": 0.3}
+    data = aggregation_uv("uvcoek", true)
+    # Dilution correction scales each reading by its concentration over the first
+    h0 = data.index.to_numpy()
+    measured = data.div(h0 / h0[0], axis=0)
+
+    result = bindfit.fit_aggregation(
+        measured, "uvcoek", initial(true, 1.3), normalise=False, dilute=True
+    )
+
+    for name, value in true.items():
+        assert result["fit"]["params"][name]["value"] == pytest.approx(value, rel=1e-3)
+    assert_curve_meets_fit(result)
+
+
+def test_result_has_no_infinite_or_missing_numbers():
+    assert bindfit.fit._plain({"a": np.float64("nan"), "b": [float("inf"), 1.0]}) == {
+        "a": None,
+        "b": [None, 1.0],
+    }
+
+
 def test_aggregation_refuses_wrong_constants():
     with pytest.raises(ValueError, match="constants"):
         bindfit.fit_aggregation(aggregation_nmr(), "nmrcoek", {"ke": {"init": 1.0}})
@@ -288,6 +311,8 @@ def test_ic50_recovers_constants():
     assert params["hillslope"]["value"] == pytest.approx(-1.2, rel=1e-4)
     assert params["logic50"]["value"] == pytest.approx(-2.3, rel=1e-4)
     assert params["ic50"]["value"] == pytest.approx(10**-2.3, rel=1e-3)
+    for name in ("hillslope", "logic50", "ic50"):
+        assert params[name]["stderr"] >= 0
     assert_curve_meets_fit(result)
     assert_plain(result)
 

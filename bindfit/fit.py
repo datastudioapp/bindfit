@@ -352,7 +352,11 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
 
 
 def _plain(value):
-    """Convert NumPy scalars to Python values and tuples to lists."""
+    """Convert NumPy scalars to Python values and tuples to lists.
+
+    A number that is not finite, such as an error that cannot be found,
+    becomes None.
+    """
     if isinstance(value, dict):
         return {key: _plain(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -360,5 +364,7 @@ def _plain(value):
     if isinstance(value, np.ndarray):
         return np.asarray(value, dtype=float)
     if isinstance(value, np.generic):
-        return value.item()
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     return value
