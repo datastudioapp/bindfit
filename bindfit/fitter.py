@@ -306,7 +306,8 @@ class Fitter:
             # Flatten numerator into 1D array (TODO: is this correct?)
             num = (fit_shift - fit).flatten()
             denom = pi_shift - pi
-            diffs.append(np.divide(num, denom))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                diffs.append(np.divide(num, denom))
 
         diffs = np.array(diffs)
 
@@ -316,7 +317,11 @@ class Fitter:
         for i, j in product(range(P), range(P)):
             M[i, j] = np.sum(diffs[i] * diffs[j])
 
-        M_inv = np.linalg.inv(M)
+        try:
+            M_inv = np.linalg.inv(M)
+        except np.linalg.LinAlgError:
+            # A parameter has no effect on the fit, so no error can be found
+            return np.full(P, np.nan)
         m_diag = np.diagonal(M_inv)
 
         # 2. Calculate standard deviations sigma of P parameters pi
@@ -326,15 +331,18 @@ class Fitter:
         # N datapoints - N fitted params - N calculated coefficients
         d_free = self.ydata.size - len(params) - coeffs.size
 
-        sigma = np.sqrt((m_diag * ssr) / (d_free - 1))
+        # Errors that cannot be found, e.g. from a near singular matrix,
+        # become NaN
+        with np.errstate(divide="ignore", invalid="ignore"):
+            sigma = np.sqrt((m_diag * ssr) / (d_free - 1))
 
-        # 3. Calculate confidence intervals
-        # Calculate t-value at 95%
-        # Studnt, n=d_free, p<0.05, 2-tail
-        t = stats.t.ppf(1 - 0.025, d_free)
+            # 3. Calculate confidence intervals
+            # Calculate t-value at 95%
+            # Studnt, n=d_free, p<0.05, 2-tail
+            t = stats.t.ppf(1 - 0.025, d_free)
 
-        # ci = np.array([params - t * sigma, params + t * sigma])
-        ci_percent = (t * sigma) / np.abs(params) * 100
+            # ci = np.array([params - t * sigma, params + t * sigma])
+            ci_percent = (t * sigma) / np.abs(params) * 100
 
         return ci_percent
 
