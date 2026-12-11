@@ -40,4 +40,5 @@ force-exclude = '''
 
 [tool.pytest.ini_options]
 testpaths = ["test.py", "tests"]
+pythonpath = ["."]
 filterwarnings = ["error"]
