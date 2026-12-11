@@ -91,7 +91,7 @@ class Fitter:
 
     # L-BFGS-B stops when an iteration lowers the SSR by at most this
     # fraction. The SSR of the example data has rounding noise of 1e-15 to
-    # 1e-12 of its value near the optimum, so this is well above the noise
+    # 1e-13 of its value near the optimum, so this is well above the noise
     # and well below any change that moves a constant by 0.01%.
     LBFGSB_FTOL = 1e-10
     # Or when no gradient entry of the scaled SSR is above this, i.e. a 1%
@@ -373,8 +373,9 @@ class Fitter:
         `LBFGSB_SCALE_FLOOR` times the sum of squares of the data.
 
         Gradients are central differences with a step relative to each
-        parameter, which are more accurate than scipy's default forward
-        differences with an absolute step of 1e-8.
+        parameter, cbrt(machine epsilon) * max(1, |x|). They are more
+        accurate than scipy's default forward differences with an absolute
+        step of 1e-8.
 
         Parameters
         ----------
@@ -407,8 +408,6 @@ class Fitter:
                 options={
                     "ftol": self.LBFGSB_FTOL,
                     "gtol": self.LBFGSB_GTOL,
-                    # Relative finite difference steps
-                    "eps": None,
                 },
             )
             result.fun = result.fun * scale
