@@ -160,3 +160,6 @@ cython_debug/
 #.idea/
 
 /.direnv/
+
+# PyPI credentials
+.pypirc
