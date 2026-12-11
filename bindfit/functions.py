@@ -305,10 +305,16 @@ class AggMixin:
         return xdata[0]
 
     def format_coeffs(self, coeffs, ydata_init, h0_init=None):
-        # H coefficients
         coeffs = np.array(coeffs)
 
-        # TODO: Proper coefficient formatting here
+        if self.normalise:
+            # Add the excluded initial values back to each coefficient.
+            # Exact for NMR, where the two terms sum to one. For UV the terms
+            # sum to h0, so this is exact only at constant h0, as for binding.
+            initial = np.copy(ydata_init)
+            if "uv" in self.fitter and h0_init is not None:
+                initial /= h0_init
+            coeffs = coeffs + initial
 
         return coeffs
 
