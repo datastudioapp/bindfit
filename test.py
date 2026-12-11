@@ -2,7 +2,6 @@ import unittest
 import test_helpers
 import numpy as np
 import bindfit.functions as fc
-import matplotlib.pyplot as plt
 
 class TestBindfit(unittest.TestCase):
     # Test nmr1to1 fitter with Nelder-Mead method
