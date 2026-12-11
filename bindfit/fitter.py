@@ -82,6 +82,14 @@ class Fitter:
         "uv_coek": ["h", "hs", "he"],
     }
 
+    # Coefficient names where they differ from the species names
+    MODEL_COEFFS_NAMES = {
+        "nmr_dimer": ["monomer", "aggregate"],
+        "nmr_coek": ["monomer", "aggregate"],
+        "uv_dimer": ["monomer", "aggregate"],
+        "uv_coek": ["monomer", "aggregate"],
+    }
+
     def __init__(
         self,
         data,
@@ -430,6 +438,12 @@ class Fitter:
         )
 
     @property
+    def coefficient_names(self):
+        """Return the names of the fitted coefficients"""
+        name = self.function.f.__name__
+        return self.MODEL_COEFFS_NAMES.get(name, self.MODEL_COEFFS_MAP[name])
+
+    @property
     def fit_coefficients(self):
         """Return optimised coefficients table as pandas DataFrame"""
         return (
@@ -437,7 +451,7 @@ class Fitter:
             # Set index to fit column names
             .set_index(self.data.columns.rename("name"))
             # Set coefficient column names
-            .set_axis(self.MODEL_COEFFS_MAP[self.function.f.__name__], axis=1)
+            .set_axis(self.coefficient_names, axis=1)
         )
 
     @property
