@@ -365,12 +365,10 @@ class FunctionInhibitorResponse(FunctionBinding):
         if scalar:
             return np.square(residuals).sum()
         else:
-            return (
-                yfit,
-                residuals,
-                np.zeros(1, dtype="float64"),
-                np.zeros((1, 1), dtype="float64"),
-            )
+            # No linear coefficients or species in this model
+            coeffs = np.zeros((0, yfit.shape[0]))
+            molefrac = np.zeros((0, yfit.shape[1]))
+            return yfit, residuals, coeffs, molefrac, coeffs, molefrac
 
 
 def inhibitor_response(params, xdata, *args, **kwargs):
