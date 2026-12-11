@@ -7,9 +7,9 @@ authors = [
     { name = "echus", email = "varvara@echus.co" },
 ]
 dependencies = [
-    "numpy >= 1.24.2, < 2.0",
-    "scipy >= 1.10.0, < 2.0",
-    "pandas >= 2.2, < 3.0",
+    "numpy >= 1.24.2",
+    "scipy >= 1.10.0",
+    "pandas >= 2.2",
 ]
 
 [project.urls]
@@ -21,6 +21,7 @@ development = [
     "pre-commit",
     "build",
     "twine",
+    "pytest",
 ]
 all = ["bindfit[development]"]
 
@@ -36,3 +37,7 @@ force-exclude = '''
     \.git
 )/
 '''
+
+[tool.pytest.ini_options]
+testpaths = ["test.py", "tests"]
+filterwarnings = ["error"]
