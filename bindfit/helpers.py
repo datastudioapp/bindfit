@@ -5,7 +5,6 @@ Mainly statistics calculations and data munging.
 
 
 import numpy as np
-import numpy.matlib as ml
 
 
 def ssr(residuals):
@@ -72,7 +71,7 @@ def normalise(data):
     """
 
     # Create matrix of initial values to subtract from original matrix
-    initialmat = ml.repmat(data.T[0, :], len(data.T), 1).T
+    initialmat = np.tile(data.T[0, :], (len(data.T), 1)).T
     data_norm = data - initialmat
     return data_norm
 
@@ -95,7 +94,7 @@ def denormalise(data, data_norm):
         N x M array of denormalised input data_norm
     """
     # Create matrix of initial data values to add to fit
-    initialmat = ml.repmat(data[:, 0][np.newaxis].T, 1, data.shape[1])
+    initialmat = np.tile(data[:, 0][np.newaxis].T, (1, data.shape[1]))
     # De-normalize normalised data (add initial values back)
     data_denorm = data_norm + initialmat
     return data_denorm
@@ -119,6 +118,6 @@ def dilute(h0, data):
     """
     y = data
     dilfac = h0 / h0[0]
-    dilmat = ml.repmat(dilfac, y.shape[0], 1)
+    dilmat = np.tile(dilfac, (y.shape[0], 1))
     y_dil = y * dilmat
     return y_dil

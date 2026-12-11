@@ -3,7 +3,6 @@ from itertools import product
 
 import pandas as pd
 import numpy as np
-import numpy.matlib as ml
 
 import scipy
 import scipy.optimize
@@ -370,7 +369,7 @@ class Fitter:
             # Calculate error multiplier arrays matching ydata, xdata shapes
             xdata_error_arr = (
                 np.random.standard_normal(xdata.shape)
-                * ml.repmat(xdata_error, xdata.shape[1], 1).T
+                * np.tile(xdata_error, (xdata.shape[1], 1)).T
                 + 1
             )
             ydata_error_arr = (
