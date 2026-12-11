@@ -1,5 +1,7 @@
 """Check the optimiser near bounds, at zero and with saturated constants."""
 
+import decimal
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -286,3 +288,17 @@ def test_fit_with_no_finite_value_raises_value_error():
 
     with pytest.raises(ValueError, match="no constants that give a finite fit"):
         fitter.run_scipy(params)
+
+
+@pytest.mark.parametrize("x", [1e-14, 1e-8, 1e-3, 1.0, 1e3, 1e8, 1e20, 1e30])
+def test_dimer_keeps_precision(x):
+    # Eq 143, 149 and 150 as written, in 60 digit arithmetic
+    decimal.getcontext().prec = 60
+    ke = decimal.Decimal(x)
+    h = (2 * ke + 1 - (4 * ke + 1).sqrt()) / (2 * ke * ke)
+    hs = h * (h * ke) ** 2 / (1 - h * ke) ** 2
+    he = 2 * h * h * ke / (1 - h * ke)
+
+    rows, _ = fc.nmr_dimer([x], np.array([[1.0], [1.0]]))
+
+    np.testing.assert_allclose(rows[:, 0], [float(h), float(hs), float(he)], rtol=1e-13)

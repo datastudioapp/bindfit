@@ -236,10 +236,9 @@ def test_dimer_matches_matlab():
         aggregation_nmr(), "nmrdimer", {"ke": {"init": 100.0}}, normalise=False
     )
 
-    # The SSR is flat to round-off within about 1e-4 of ke
     params = result["fit"]["params"]
-    assert params["ke"]["value"] == pytest.approx(10.340729, rel=1e-4)
-    assert params["kd"]["value"] == pytest.approx(5.170365, rel=1e-4)
+    assert params["ke"]["value"] == pytest.approx(10.340729, rel=1e-6)
+    assert params["kd"]["value"] == pytest.approx(5.170365, rel=1e-6)
     assert params["kd"]["stderr"] == params["ke"]["stderr"]
     np.testing.assert_allclose(result["fit"]["coeffs"][0], [7.965636, 7.73192], rtol=1e-6)
     assert result["qof"]["rms_total"] == pytest.approx(0.005187, rel=1e-3)

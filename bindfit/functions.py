@@ -962,6 +962,21 @@ def uv_3to1(params, xdata, flavour="none", *args, **kwargs):
     return hg_mat_fit, hg_mat
 
 
+def dimer_fractions(ke, h0):
+    """Return the free monomer fraction h, h * ke * h0 and 1 - h * ke * h0.
+
+    Eq 143 from the Thordarson book chapter gives
+    h = (2x + 1 - sqrt(4x + 1)) / (2x^2) for x = ke * h0. Multiplying out
+    the difference gives the same h as 2 / (1 + 2x + sqrt(1 + 4x)), which
+    does not lose precision at small or large x. 1 - h * x is found the
+    same way, so it does not cancel at large x.
+    """
+    x = ke * h0
+    root = np.sqrt(1 + 4 * x)
+    denom = 1 + 2 * x + root
+    return 2 / denom, 2 * x / denom, (1 + root) / denom
+
+
 def nmr_dimer(params, xdata, *args, **kwargs):
     """Calculates predicted [H] [Hs] and [He] given data object and binding
     constant as input for NMR data.
@@ -976,17 +991,15 @@ def nmr_dimer(params, xdata, *args, **kwargs):
 
     # Calculate free monomer concentration [H] or alpha:
     # eq 143 from Thordarson book chapter
-    h = ((2 * ke * h0 + 1) - np.lib.scimath.sqrt(((4 * ke * h0 + 1)))) / (
-        2 * ke * ke * h0 * h0
-    )
+    h, hx, rest = dimer_fractions(ke, h0)
 
     # Calculate "in stack" concentration [Hs] or epislon: eq 149
     # (rho = 1, n.b. one "h" missing) from Thordarson book chapter
-    hs = (h * ((h * ke * h0) ** 2)) / ((1 - h * ke * h0) ** 2)
+    hs = (h * (hx**2)) / (rest**2)
 
     # Calculate "at end" concentration [He] or gamma: eq 150 (rho = 1)
     # from Thordarson book chapter
-    he = (2 * h * h * ke * h0) / (1 - h * ke * h0)
+    he = (2 * h * hx) / rest
 
     mf_fit = np.vstack((h, hs, he))
     mf = np.vstack((h, hs, he))
@@ -1007,17 +1020,15 @@ def uv_dimer(params, xdata, *args, **kwargs):
 
     # Calculate free monomer concentration [H] or alpha:
     # eq 143 from Thordarson book chapter
-    h = ((2 * ke * h0 + 1) - np.lib.scimath.sqrt(((4 * ke * h0 + 1)))) / (
-        2 * ke * ke * h0 * h0
-    )
+    h, hx, rest = dimer_fractions(ke, h0)
 
     # Calculate "in stack" concentration [Hs] or epislon: eq 149
     # (rho = 1, n.b. one "h" missing) from Thordarson book chapter
-    hs = (h0 * h * ((h * ke * h0) ** 2)) / ((1 - h * ke * h0) ** 2)
+    hs = (h0 * h * (hx**2)) / (rest**2)
 
     # Calculate "at end" concentration [He] or gamma: eq 150 (rho = 1)
     # from Thordarson book chapter
-    he = (h0 * (2 * h * h * ke * h0)) / (1 - h * ke * h0)
+    he = (h0 * (2 * h * hx)) / rest
 
     # Convert to free concentration
     hc = h0 * h
