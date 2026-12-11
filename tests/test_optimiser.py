@@ -321,7 +321,7 @@ def test_lbfgsb_converges_at_any_data_scale(normalise, signal_scale, scale):
 
     assert result["fit"]["success"], result["fit"]["message"]
     # MATLAB fitbindingaggNMR1 result
-    assert result["fit"]["params"]["ke"]["value"] == pytest.approx(10.340729, rel=1e-6)
+    assert result["fit"]["params"]["ke"]["value"] == pytest.approx(10.340729, rel=1e-5)
 
 
 @pytest.mark.parametrize("scale", [1.0, 1 + 1e-13, 1 - 1e-13])

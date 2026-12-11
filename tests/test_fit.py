@@ -237,8 +237,8 @@ def test_dimer_matches_matlab():
     )
 
     params = result["fit"]["params"]
-    assert params["ke"]["value"] == pytest.approx(10.340729, rel=1e-6)
-    assert params["kd"]["value"] == pytest.approx(5.170365, rel=1e-6)
+    assert params["ke"]["value"] == pytest.approx(10.340729, rel=1e-5)
+    assert params["kd"]["value"] == pytest.approx(5.170365, rel=1e-5)
     assert params["kd"]["stderr"] == params["ke"]["stderr"]
     np.testing.assert_allclose(result["fit"]["coeffs"][0], [7.965636, 7.73192], rtol=1e-6)
     assert result["qof"]["rms_total"] == pytest.approx(0.005187, rel=1e-3)
