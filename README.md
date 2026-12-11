@@ -38,6 +38,27 @@ curve for plotting.
 The `stat` and `noncoop` flavours take only `k11`. `fit_aggregation()` and `fit_ic50()` work
 in the same way - their docstrings list the models and constants.
 
+### Bounds and log space
+
+Each constant takes optional bounds, e.g. `{"k": {"init": 100.0, "bounds": {"min": 0.0, "max":
+1e6}}}`. The default is a lower bound of 0 and no upper bound. CoEK's `rho` defaults to 0 to 1,
+and IC50 constants have no bounds.
+
+Binding and aggregation constants are fitted as their natural log, so they stay above 0. A lower
+bound of 0 or less has no effect. A constant with an initial value of 0 or less is fitted
+linearly - Nelder-Mead moves it above 0, but L-BFGS-B cannot and raises `ValueError`. IC50 constants are always linear. Fitted values and errors are linear in all cases. Pass
+`log_space=False` to fit all constants linearly.
+
+### Convergence
+
+`result["fit"]["success"]` and `result["fit"]["message"]` hold the optimiser's own report.
+Nelder-Mead runs to a tolerance of 1e-18, so it often stops at its limit of 200 evaluations for
+each constant and reports `success` as `False`, with the message "Maximum number of function
+evaluations has been exceeded". A `False` from L-BFGS-B, e.g. with an "ABNORMAL" message, means
+the fit stopped early.
+
+Errors are `None` when they cannot be found, e.g. when a constant has no effect on the fit.
+
 ## Development environment setup with venv
 
 ```

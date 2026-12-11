@@ -51,6 +51,7 @@ def fit_titration(
     normalise=True,
     dilute=False,
     curve_points=500,
+    log_space=True,
 ):
     """Fit binding constants to an NMR or UV titration.
 
@@ -68,9 +69,12 @@ def fit_titration(
         normalise: Subtract the first reading of each signal before fitting.
         dilute: Correct signals for dilution of the host.
         curve_points: Number of points in the smooth fitted curve.
+        log_space: Fit each constant as its natural log. Constants stay above
+            zero, and a lower bound of zero or less becomes no bound.
 
     Returns:
-        Dict with the fit, quality of fit, data and smooth curve.
+        Dict with the fit, quality of fit, data and smooth curve. The fit
+        holds "success" and "message" from the optimiser.
 
     Raises:
         ValueError: If the model, flavour, constants or data do not match.
@@ -89,7 +93,9 @@ def fit_titration(
     params = _params(model, constants, names)
 
     _check_data(data, levels=2)
-    fitter = _run(data, model, params, flavour, method, normalise, dilute)
+    fitter = _run(
+        data, model, params, flavour, method, normalise, dilute, log_space
+    )
 
     host, guest = fitter.xdata
     xdata = _titration_curve_concentrations(host, guest, curve_points)
@@ -117,6 +123,7 @@ def fit_aggregation(
     normalise=True,
     dilute=False,
     curve_points=500,
+    log_space=True,
 ):
     """Fit an aggregation constant to an NMR or UV dilution.
 
@@ -131,10 +138,13 @@ def fit_aggregation(
         normalise: Subtract the first reading of each signal before fitting.
         dilute: Correct signals for dilution.
         curve_points: Number of points in the smooth fitted curve.
+        log_space: Fit each constant as its natural log, as for
+            fit_titration.
 
     Returns:
         Dict with the fit, quality of fit, data and smooth curve. The fit
-        params hold "kd", which is half of "ke".
+        holds "success" and "message" from the optimiser, and its params
+        hold "kd", which is half of "ke".
 
     Raises:
         ValueError: If the model, constants or data do not match.
@@ -148,7 +158,9 @@ def fit_aggregation(
 
     # Fitter takes two rows of x data, so add a row of ones
     data = _add_index_level(data, position=1)
-    fitter = _run(data, model, params, "none", method, normalise, dilute)
+    fitter = _run(
+        data, model, params, "none", method, normalise, dilute, log_space
+    )
 
     host = fitter.xdata[0]
     curve_host = np.linspace(host.min(), host.max(), curve_points)
@@ -189,8 +201,9 @@ def fit_ic50(data, constants, method="Nelder-Mead", curve_points=500):
 
     Returns:
         Dict with the fit, quality of fit, data and smooth curve. The fit
-        params hold "ic50", which is 10 ** logic50, with a first order
-        estimate of its error.
+        holds "success" and "message" from the optimiser, and its params
+        hold "ic50", which is 10 ** logic50, with a first order estimate of
+        its error.
 
     Raises:
         ValueError: If the constants or data do not match.
@@ -203,7 +216,9 @@ def fit_ic50(data, constants, method="Nelder-Mead", curve_points=500):
 
     # The response function reads x from the second row, so add a row of ones
     data = _add_index_level(data, position=0)
-    fitter = _run(data, "inhibitor", params, "none", method, False, False)
+    fitter = _run(
+        data, "inhibitor", params, "none", method, False, False, False
+    )
 
     log_concentrations = fitter.xdata[1]
     curve_x = np.linspace(
@@ -276,7 +291,7 @@ def _add_index_level(data, position):
     return data
 
 
-def _run(data, key, params, flavour, method, normalise, dilute):
+def _run(data, key, params, flavour, method, normalise, dilute, log_space):
     function = functions.construct(key, normalise=normalise, flavour=flavour)
     fitter = fitter_module.Fitter(
         data,
@@ -284,6 +299,7 @@ def _run(data, key, params, flavour, method, normalise, dilute):
         params=params,
         normalise=normalise,
         dilution_correction=dilute,
+        log_space=log_space,
     )
     fitter.run_scipy(params, method=method)
     return fitter
@@ -320,6 +336,8 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
     return {
         "fitter": model,
         "fit": {
+            "success": fitter.success,
+            "message": fitter.message,
             "y": fitter.fit,
             "coeffs_raw": fitter.coeffs_raw,
             "coeffs": fitter.coeffs,
@@ -346,6 +364,7 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
             "normalise": normalise,
             "method": method,
             "flavour": flavour,
+            "log_space": fitter.log_space and fitter.function.positive,
         },
         "experimental": fitter.ydata,
     }

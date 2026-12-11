@@ -28,7 +28,12 @@ class BaseFunction:
     flavour : `string`
         Fitting function flavour.
         One of: `none`, `add`, `stat`, `noncoop`.
+    positive : `boolean`
+        If true, every parameter must be above zero. Fitter fits these
+        parameters as their natural log.
     """
+
+    positive = False
 
     def __init__(self, fitter, f=None, normalise=True, flavour="none"):
         self.f = f
@@ -126,7 +131,15 @@ class BaseFunction:
 # Objective function mixins
 
 
+def is_positive(params):
+    """Return True if every parameter is finite and above zero."""
+    params = np.asarray(params, dtype=float)
+    return bool(np.all(np.isfinite(params)) and np.all(params > 0))
+
+
 class BindingMixin:
+    positive = True
+
     def objective(
         self,
         params,
@@ -145,6 +158,10 @@ class BindingMixin:
         sum of least squares for optimisation OR full parameters, residuals and
         fitted results.
         """
+        if scalar and not is_positive(params):
+            # Keep the optimiser away from constants of zero or less
+            return np.inf
+
         # Calculate predicted HG complex concentrations for this set of
         # parameters and concentrations
         molefrac_raw, molefrac = self.f(params, xdata, flavour=self.flavour)
@@ -164,9 +181,14 @@ class BindingMixin:
                 molefrac_raw.T, ydata.T, rcond=-1
             )
 
-        # Restrict UV coefficients to positive values when normalised
+        # Restrict UV coefficients to positive values when not normalised.
+        # In the add and stat flavours only the first row is a coefficient,
+        # the second is a change and can be negative.
         if not self.normalise and "uv" in self.fitter:
-            coeffs_raw[coeffs_raw < 0] = 0
+            if self.flavour == "add" or self.flavour == "stat":
+                coeffs_raw[0][coeffs_raw[0] < 0] = 0
+            else:
+                coeffs_raw[coeffs_raw < 0] = 0
 
         # Calculate data from fitted parameters
         # (will be normalised if input data was normalised)
@@ -203,8 +225,10 @@ class BindingMixin:
             if self.normalise:
                 coeffs = np.array([coeffs[0], coeffs[0] * 2])
             else:
-                # Account for first row of H
-                coeffs = np.array([coeffs[0], coeffs[1], coeffs[1] * 2])
+                # First row is H, second the change from H to HG
+                coeffs = np.array(
+                    [coeffs[0], coeffs[0] + coeffs[1], coeffs[0] + coeffs[1] * 2]
+                )
 
         if self.normalise:
             if "uv" in self.fitter and h0_init is not None:
@@ -255,6 +279,8 @@ class BindingMixin:
 
 
 class AggMixin:
+    positive = True
+
     def objective(
         self,
         params,
@@ -267,6 +293,10 @@ class AggMixin:
         **kwargs,
     ):
         """Dimer aggregation objective function."""
+        if scalar and not is_positive(params):
+            # Keep the optimiser away from constants of zero or less
+            return np.inf
+
         # Calculate predicted complex concentrations for this set of
         # parameters and concentrations
         molefrac_raw, molefrac = self.f(params, xdata, flavour=self.flavour)
@@ -360,6 +390,8 @@ class FunctionAgg(AggMixin, BaseFunction):
 
 class FunctionInhibitorResponse(FunctionBinding):
     """log(inhibitor) vs. normalised response test definition."""
+
+    positive = False
 
     def objective(self, params, xdata, ydata, scalar=False, *args, **kwargs):
         yfit = self.f(params, xdata)
@@ -497,8 +529,10 @@ def uv_1to2(params, xdata, flavour="none", *args, **kwargs):
     h = h0 - hg - hg2
 
     if flavour == "add" or flavour == "stat":
+        # Signal is Y_H * total + D * (hg + 2 * hg2), as the change of HG2
+        # from H is twice that of HG
         hg_add = hg + 2 * hg2
-        hg_mat_fit = np.vstack((h, hg_add))
+        hg_mat_fit = np.vstack((h + hg + hg2, hg_add))
     else:
         hg_mat_fit = np.vstack((h, hg, hg2))
 
@@ -551,8 +585,10 @@ def nmr_1to2(params, xdata, flavour="none", *args, **kwargs):
     h = 1 - hg - hg2
 
     if flavour == "add" or flavour == "stat":
+        # Signal is Y_H * total + D * (hg + 2 * hg2), as the change of HG2
+        # from H is twice that of HG
         hg_add = hg + 2 * hg2
-        hg_mat_fit = np.vstack((h, hg_add))
+        hg_mat_fit = np.vstack((h + hg + hg2, hg_add))
     else:
         hg_mat_fit = np.vstack((h, hg, hg2))
 
@@ -716,8 +752,10 @@ def nmr_2to1(params, xdata, flavour="none", *args, **kwargs):
     h = 1 - hg - h2g
 
     if flavour == "add" or flavour == "stat":
+        # Signal is Y_H * total + D * (hg + 2 * h2g), as the change of H2G
+        # from H is twice that of HG
         hg_add = hg + 2 * h2g
-        hg_mat_fit = np.vstack((h, hg_add))
+        hg_mat_fit = np.vstack((h + hg + h2g, hg_add))
     else:
         hg_mat_fit = np.vstack((h, hg, h2g))
 
@@ -827,8 +865,10 @@ def uv_2to1(params, xdata, flavour="none"):
     h = h0 - hg - h2g
 
     if flavour == "add" or flavour == "stat":
+        # Signal is Y_H * total + D * (hg + 2 * h2g), as the change of H2G
+        # from H is twice that of HG
         hg_add = hg + 2 * h2g
-        hg_mat_fit = np.vstack((h, hg_add))
+        hg_mat_fit = np.vstack((h + hg + h2g, hg_add))
     else:
         hg_mat_fit = np.vstack((h, hg, h2g))
 
