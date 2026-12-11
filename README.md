@@ -46,7 +46,7 @@ and IC50 constants have no bounds.
 
 Binding and aggregation constants are fitted as their natural log, so they stay above 0. A lower
 bound of 0 or less has no effect. A constant with an initial value of 0 or less is fitted
-linearly. IC50 constants are always linear. Fitted values and errors are linear in all cases. Pass
+linearly - Nelder-Mead moves it above 0, but L-BFGS-B cannot and raises `ValueError`. IC50 constants are always linear. Fitted values and errors are linear in all cases. Pass
 `log_space=False` to fit all constants linearly.
 
 ### Convergence

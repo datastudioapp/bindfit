@@ -8,7 +8,7 @@ import scipy
 import scipy.optimize
 from scipy import stats
 
-from . import helpers
+from . import functions, helpers
 
 
 class Fitter:
@@ -205,6 +205,12 @@ class Fitter:
         optimiser cannot stick at 0. A parameter with an initial value or
         upper bound of 0 or less is fitted linearly. Results are always
         linear.
+
+        Raises
+        ------
+        ValueError
+            If a constant that must be positive ends at 0 or less. This
+            happens with L-BFGS-B from a start of 0 or less.
         """
         # Set input data
         x = self.xdata if xdata is None else xdata
@@ -238,16 +244,24 @@ class Fitter:
 
         # Run optimizer
         tic = time.perf_counter()
-        result = scipy.optimize.minimize(
-            objective,
-            p,
-            bounds=b if any(v is not None for v in np.ravel(b)) else None,
-            method=method,
-            tol=1e-18,
-            options=options,
-        )
+        # Finite differences at an infinite SSR give NaN gradients
+        with np.errstate(invalid="ignore"):
+            result = scipy.optimize.minimize(
+                objective,
+                p,
+                bounds=b if any(v is not None for v in np.ravel(b)) else None,
+                method=method,
+                tol=1e-18,
+                options=options,
+            )
         toc = time.perf_counter()
         result.x = to_linear(result.x)
+
+        if self.function.positive and not functions.is_positive(result.x):
+            raise ValueError(
+                f"{method} ended with a constant of 0 or less - start each "
+                "constant above 0"
+            )
 
         # Calculate fitted data with optimised parameters.
         # Force molefraction (not free concentration) calculation for proper

@@ -67,14 +67,32 @@ def test_log_space_keeps_positive_lower_bound():
     assert result["fit"]["params"]["k"]["value"] == pytest.approx(2000.0, rel=1e-6)
 
 
+@pytest.mark.parametrize("log_space", [True, False])
 @pytest.mark.parametrize("init", [0.0, -50.0])
-def test_start_value_of_zero_or_less_is_fitted_linearly(init):
+def test_start_value_of_zero_or_less_moves_above_zero(init, log_space):
     true = TRUE_CONSTANTS["1to1"]
     constants = {"k": {"init": init, "bounds": {"min": 0.0, "max": None}}}
 
-    result = bindfit.fit_titration(titration("nmr1to1", "none", true), "nmr1to1", constants)
+    result = bindfit.fit_titration(
+        titration("nmr1to1", "none", true), "nmr1to1", constants, log_space=log_space
+    )
 
-    assert result["fit"]["params"]["k"]["value"] > 0
+    assert result["fit"]["params"]["k"]["value"] == pytest.approx(1e3, rel=1e-3)
+
+
+@pytest.mark.parametrize("log_space", [True, False])
+def test_lbfgsb_from_zero_raises_value_error(log_space):
+    true = TRUE_CONSTANTS["1to1"]
+    constants = {"k": {"init": 0.0, "bounds": {"min": 0.0, "max": None}}}
+
+    with pytest.raises(ValueError, match="start each constant above 0"):
+        bindfit.fit_titration(
+            titration("nmr1to1", "none", true),
+            "nmr1to1",
+            constants,
+            method="L-BFGS-B",
+            log_space=log_space,
+        )
 
 
 def test_ic50_constants_stay_linear():
