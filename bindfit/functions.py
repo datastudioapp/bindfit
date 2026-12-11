@@ -28,7 +28,12 @@ class BaseFunction:
     flavour : `string`
         Fitting function flavour.
         One of: `none`, `add`, `stat`, `noncoop`.
+    positive : `boolean`
+        If true, every parameter must be above zero. Fitter fits these
+        parameters as their natural log.
     """
+
+    positive = False
 
     def __init__(self, fitter, f=None, normalise=True, flavour="none"):
         self.f = f
@@ -126,7 +131,15 @@ class BaseFunction:
 # Objective function mixins
 
 
+def is_positive(params):
+    """Return True if every parameter is finite and above zero."""
+    params = np.asarray(params, dtype=float)
+    return bool(np.all(np.isfinite(params)) and np.all(params > 0))
+
+
 class BindingMixin:
+    positive = True
+
     def objective(
         self,
         params,
@@ -145,6 +158,10 @@ class BindingMixin:
         sum of least squares for optimisation OR full parameters, residuals and
         fitted results.
         """
+        if scalar and not is_positive(params):
+            # Keep the optimiser away from constants of zero or less
+            return np.inf
+
         # Calculate predicted HG complex concentrations for this set of
         # parameters and concentrations
         molefrac_raw, molefrac = self.f(params, xdata, flavour=self.flavour)
@@ -255,6 +272,8 @@ class BindingMixin:
 
 
 class AggMixin:
+    positive = True
+
     def objective(
         self,
         params,
@@ -267,6 +286,10 @@ class AggMixin:
         **kwargs,
     ):
         """Dimer aggregation objective function."""
+        if scalar and not is_positive(params):
+            # Keep the optimiser away from constants of zero or less
+            return np.inf
+
         # Calculate predicted complex concentrations for this set of
         # parameters and concentrations
         molefrac_raw, molefrac = self.f(params, xdata, flavour=self.flavour)
@@ -360,6 +383,8 @@ class FunctionAgg(AggMixin, BaseFunction):
 
 class FunctionInhibitorResponse(FunctionBinding):
     """log(inhibitor) vs. normalised response test definition."""
+
+    positive = False
 
     def objective(self, params, xdata, ydata, scalar=False, *args, **kwargs):
         yfit = self.f(params, xdata)
