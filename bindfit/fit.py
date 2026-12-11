@@ -73,7 +73,8 @@ def fit_titration(
             zero, and a lower bound of zero or less becomes no bound.
 
     Returns:
-        Dict with the fit, quality of fit, data and smooth curve.
+        Dict with the fit, quality of fit, data and smooth curve. The fit
+        holds "success" and "message" from the optimiser.
 
     Raises:
         ValueError: If the model, flavour, constants or data do not match.
@@ -142,7 +143,8 @@ def fit_aggregation(
 
     Returns:
         Dict with the fit, quality of fit, data and smooth curve. The fit
-        params hold "kd", which is half of "ke".
+        holds "success" and "message" from the optimiser, and its params
+        hold "kd", which is half of "ke".
 
     Raises:
         ValueError: If the model, constants or data do not match.
@@ -199,8 +201,9 @@ def fit_ic50(data, constants, method="Nelder-Mead", curve_points=500):
 
     Returns:
         Dict with the fit, quality of fit, data and smooth curve. The fit
-        params hold "ic50", which is 10 ** logic50, with a first order
-        estimate of its error.
+        holds "success" and "message" from the optimiser, and its params
+        hold "ic50", which is 10 ** logic50, with a first order estimate of
+        its error.
 
     Raises:
         ValueError: If the constants or data do not match.
@@ -333,6 +336,8 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
     return {
         "fitter": model,
         "fit": {
+            "success": fitter.success,
+            "message": fitter.message,
             "y": fitter.fit,
             "coeffs_raw": fitter.coeffs_raw,
             "coeffs": fitter.coeffs,

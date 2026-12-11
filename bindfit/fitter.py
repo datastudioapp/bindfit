@@ -57,6 +57,10 @@ class Fitter:
         See above for example format
     time : string
         Populated after fitting, total time taken to fit
+    success : boolean
+        Populated after fitting, whether the optimiser reports convergence
+    message : string
+        Populated after fitting, the optimiser's reason for stopping
     fit : array_like, MxN matrix
         Fit curve matrix, same dimensions as ydata
     residuals : array_like, MxN matrix
@@ -141,6 +145,8 @@ class Fitter:
         # from previous run
         # Used with post-fit Monte Carlo calculation
         self.time = None
+        self.success = None
+        self.message = None
         self.fit = None
         self.residuals = None
         self.coeffs = None
@@ -264,6 +270,10 @@ class Fitter:
 
         # Save time taken to fit
         results["time"] = toc - tic
+
+        # Save optimiser convergence status
+        results["success"] = bool(result.success)
+        results["message"] = str(result.message)
 
         # Save raw optimised params arra
         results["_params_raw"] = result.x

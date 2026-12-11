@@ -53,6 +53,7 @@ def test_lbfgsb_moves_from_start_on_uv_data():
 
     result = bindfit.fit_titration(data, "uv2to1", constants, method="L-BFGS-B")
 
+    assert result["fit"]["success"]
     for name, value in true.items():
         assert result["fit"]["params"][name]["value"] == pytest.approx(value, rel=1e-4)
 
@@ -138,3 +139,34 @@ def test_constant_with_no_effect_gives_nan_errors():
 
     assert fitter.params["k11"]["value"] == pytest.approx(1e3, rel=1e-6)
     assert np.isnan([p["stderr"] for p in fitter.params.values()]).all()
+
+
+def test_entry_points_report_convergence():
+    true = TRUE_CONSTANTS["1to1"]
+    results = [
+        bindfit.fit_titration(titration("nmr1to1", "none", true), "nmr1to1", {"k": {"init": 1500.0}}),
+        bindfit.fit_aggregation(aggregation_nmr(), "nmrdimer", {"ke": {"init": 100.0}}),
+        bindfit.fit_ic50(
+            pd.DataFrame(
+                {"r": [2.0, 10.0, 50.0, 90.0, 98.0]},
+                index=pd.Index([-9.0, -8.0, -7.0, -6.0, -5.0]),
+            ),
+            {"hillslope": {"init": 1.0}, "logic50": {"init": -7.0}},
+        ),
+    ]
+
+    for result in results:
+        assert isinstance(result["fit"]["success"], bool)
+        assert isinstance(result["fit"]["message"], str)
+        assert result["fit"]["message"]
+
+
+def test_fitter_saves_convergence():
+    data = titration("nmr1to1", "none", TRUE_CONSTANTS["1to1"])
+    params = {"k": {"init": 1500.0, "bounds": {"min": 0.0, "max": None}}}
+    fitter = bindfit.fitter.Fitter(data, fc.construct("nmr1to1"), params=params)
+
+    fitter.run_scipy(params, method="L-BFGS-B")
+
+    assert fitter.success is True
+    assert "CONVERGENCE" in fitter.message
