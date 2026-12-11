@@ -242,7 +242,7 @@ class BindingMixin:
         params = params_init
 
         for name, param, stderr in zip(
-            sorted(params_init), params_result, err
+            sorted(params_init), params_result, err, strict=True
         ):
             params[name].update(
                 {
@@ -316,7 +316,7 @@ class AggMixin:
         params = params_init
 
         for name, param, stderr in zip(
-            sorted(params_init), params_result, err
+            sorted(params_init), params_result, err, strict=True
         ):
             if name == "ke":
                 params[name].update(
