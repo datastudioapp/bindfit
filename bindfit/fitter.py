@@ -334,7 +334,7 @@ class Fitter:
         t = stats.t.ppf(1 - 0.025, d_free)
 
         # ci = np.array([params - t * sigma, params + t * sigma])
-        ci_percent = (t * sigma) / params * 100
+        ci_percent = (t * sigma) / np.abs(params) * 100
 
         return ci_percent
 
