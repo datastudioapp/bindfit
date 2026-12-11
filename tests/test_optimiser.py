@@ -188,3 +188,101 @@ def test_fitter_saves_convergence():
 
     assert fitter.success is True
     assert "CONVERGENCE" in fitter.message
+
+
+def aggregation_uv_example():
+    return pd.read_csv("tests/uvdimer/uv.csv").set_index("htot")
+
+
+def objective_data(data):
+    x = np.array([data.index.to_numpy(), np.ones(len(data))])
+    y = data.to_numpy().T
+    return x, y - y[:, :1]
+
+
+@pytest.mark.parametrize(
+    "model, params",
+    [
+        ("nmrcoek", [1e200, 0.5]),
+        ("uvcoek", [1e200, 0.5]),
+        ("nmr1to2", [1e200, 1e200]),
+        ("uv3to1", [1e200, 1e200, 1e200]),
+    ],
+)
+def test_objective_is_infinite_where_model_cannot_be_solved(model, params):
+    # np.roots raises LinAlgError for polynomial coefficients that overflow
+    x, y = objective_data(aggregation_uv_example())
+
+    with np.errstate(all="ignore"):
+        ssr = fc.construct(model).objective(np.array(params), x, y, scalar=True)
+
+    assert ssr == np.inf
+
+
+@pytest.mark.parametrize("key", ["nmr1to1", "uvdimer"])
+def test_objective_is_infinite_where_model_is_not_finite(key, capfd):
+    x, y = objective_data(aggregation_uv_example())
+
+    def not_finite(params, xdata, *args, **kwargs):
+        rows = np.full((3, xdata.shape[1]), np.nan)
+        return rows, rows
+
+    function = fc.construct(key)
+    function.f = not_finite
+
+    assert function.objective(np.array([1.0]), x, y, scalar=True) == np.inf
+    with pytest.raises(np.linalg.LinAlgError):
+        function.objective(np.array([1.0]), x, y, scalar=False)
+    # NaN never reaches LAPACK, which would print an error
+    assert capfd.readouterr().err == ""
+
+
+@pytest.mark.parametrize("scale", [1.0, 1 + 1e-13, 1 - 1e-13])
+@pytest.mark.parametrize(
+    "experiment, method, normalise, dilute, ke",
+    [
+        ("uv", "Nelder-Mead", True, False, 1000.0),
+        ("uv", "Nelder-Mead", True, False, 100.0),
+        ("uv", "L-BFGS-B", True, True, 500.0),
+        ("uv", "L-BFGS-B", True, False, 200.0),
+        ("uv", "L-BFGS-B", False, True, 100.0),
+        ("nmr", "L-BFGS-B", False, True, 200.0),
+    ],
+)
+def test_aggregation_through_overflow_does_not_raise(
+    experiment, method, normalise, dilute, ke, scale
+):
+    # Each case raised "SVD did not converge" in 1.0.1 at one of the scales
+    data = aggregation_uv_example() if experiment == "uv" else aggregation_nmr()
+
+    result = bindfit.fit_aggregation(
+        data,
+        f"{experiment}dimer",
+        {"ke": {"init": ke * scale}},
+        method=method,
+        normalise=normalise,
+        dilute=dilute,
+    )
+
+    assert result["qof"]["ssr"] is not None
+    assert result["fit"]["params"]["ke"]["value"] > 0
+
+
+@pytest.mark.parametrize("value", [np.inf, np.nan])
+def test_data_that_is_not_finite_raises_value_error(value):
+    data = aggregation_nmr()
+    data.iloc[3, 0] = value
+
+    with pytest.raises(ValueError, match="must be finite"):
+        bindfit.fit_aggregation(data, "nmrdimer", {"ke": {"init": 100.0}})
+
+
+def test_fit_with_no_finite_value_raises_value_error():
+    data = aggregation_nmr()
+    data.index = pd.MultiIndex.from_arrays([data.index.to_numpy(), np.ones(len(data))])
+    data.iloc[3, 0] = np.inf
+    params = {"ke": {"init": 100.0, "bounds": {"min": 0.0, "max": None}}}
+    fitter = bindfit.fitter.Fitter(data, fc.construct("nmrdimer"), params=params)
+
+    with pytest.raises(ValueError, match="no constants that give a finite fit"):
+        fitter.run_scipy(params)

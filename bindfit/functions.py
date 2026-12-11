@@ -137,6 +137,21 @@ def is_positive(params):
     return bool(np.all(np.isfinite(params)) and np.all(params > 0))
 
 
+def least_squares(design, ydata):
+    """Return coefficients that fit design.T to ydata.T by least squares.
+
+    Raises
+    ------
+    numpy.linalg.LinAlgError
+        If the design or data are not finite, or the solve fails. A check
+        before the solve stops LAPACK from printing errors for NaN input.
+    """
+    if not (np.all(np.isfinite(design)) and np.all(np.isfinite(ydata))):
+        raise np.linalg.LinAlgError("Model or data values are not finite")
+    coeffs, _, _, _ = np.linalg.lstsq(design.T, ydata.T, rcond=-1)
+    return coeffs
+
+
 class BindingMixin:
     positive = True
 
@@ -162,24 +177,31 @@ class BindingMixin:
             # Keep the optimiser away from constants of zero or less
             return np.inf
 
-        # Calculate predicted HG complex concentrations for this set of
-        # parameters and concentrations
-        molefrac_raw, molefrac = self.f(params, xdata, flavour=self.flavour)
-
-        if self.normalise:
-            # Don't fit first H column if initial values subtracted
-            molefrac_raw = molefrac_raw[1:]
-
-        if fit_coeffs is not None:
-            coeffs_raw = fit_coeffs
-        else:
-            # Solve by matrix division - linear regression by least squares
-            # This is equivalent to
-            # << coeffs = molefrac\ydata (EA = HG\DA) >>
-            # in Matlab
-            coeffs_raw, _, _, _ = np.linalg.lstsq(
-                molefrac_raw.T, ydata.T, rcond=-1
+        try:
+            # Calculate predicted HG complex concentrations for this set of
+            # parameters and concentrations
+            molefrac_raw, molefrac = self.f(
+                params, xdata, flavour=self.flavour
             )
+
+            if self.normalise:
+                # Don't fit first H column if initial values subtracted
+                molefrac_raw = molefrac_raw[1:]
+
+            if fit_coeffs is not None:
+                coeffs_raw = fit_coeffs
+            else:
+                # Solve by matrix division - linear regression by least
+                # squares. This is equivalent to
+                # << coeffs = molefrac\ydata (EA = HG\DA) >>
+                # in Matlab
+                coeffs_raw = least_squares(molefrac_raw, ydata)
+        except np.linalg.LinAlgError:
+            if scalar:
+                # Keep the optimiser away from constants where the model
+                # overflows or np.roots fails
+                return np.inf
+            raise
 
         # Restrict UV coefficients to positive values when not normalised.
         # In the add and stat flavours only the first row is a coefficient,
@@ -297,20 +319,30 @@ class AggMixin:
             # Keep the optimiser away from constants of zero or less
             return np.inf
 
-        # Calculate predicted complex concentrations for this set of
-        # parameters and concentrations
-        molefrac_raw, molefrac = self.f(params, xdata, flavour=self.flavour)
-        h = molefrac_raw[0]
-        hs = molefrac_raw[1]
-        he = molefrac_raw[2]
-        hmat = np.array([h + he / 2, hs + he / 2])
+        try:
+            # Calculate predicted complex concentrations for this set of
+            # parameters and concentrations
+            molefrac_raw, molefrac = self.f(
+                params, xdata, flavour=self.flavour
+            )
+            h = molefrac_raw[0]
+            hs = molefrac_raw[1]
+            he = molefrac_raw[2]
+            hmat = np.array([h + he / 2, hs + he / 2])
 
-        # Solve by matrix division - linear regression by least squares
-        # Equivalent to << coeffs = molefrac\ydata (EA = HG\DA) >> in Matlab
-        if fit_coeffs is not None:
-            coeffs_raw = fit_coeffs
-        else:
-            coeffs_raw, _, _, _ = np.linalg.lstsq(hmat.T, ydata.T, rcond=-1)
+            # Solve by matrix division - linear regression by least squares
+            # Equivalent to << coeffs = molefrac\ydata (EA = HG\DA) >> in
+            # Matlab
+            if fit_coeffs is not None:
+                coeffs_raw = fit_coeffs
+            else:
+                coeffs_raw = least_squares(hmat, ydata)
+        except np.linalg.LinAlgError:
+            if scalar:
+                # Keep the optimiser away from constants where the model
+                # overflows or np.roots fails
+                return np.inf
+            raise
 
         # Calculate data from fitted parameters
         # (will be normalised since input data was norm'd)

@@ -209,7 +209,8 @@ class Fitter:
         Raises
         ------
         ValueError
-            If a constant that must be positive ends at 0 or less. This
+            If no constants the optimiser tries give a finite fit, or if a
+            constant that must be positive ends at 0 or less. The second
             happens with L-BFGS-B from a start of 0 or less.
         """
         # Set input data
@@ -233,8 +234,12 @@ class Fitter:
             return q
 
         def objective(q):
-            with np.errstate(all="ignore"):
-                ssr = self.function.objective(to_linear(q), x, y, True)
+            try:
+                with np.errstate(all="ignore"):
+                    ssr = self.function.objective(to_linear(q), x, y, True)
+            except np.linalg.LinAlgError:
+                # The model cannot be solved here, so move away
+                return np.inf
             # Non-finite SSR sorts wrongly in Nelder-Mead
             return ssr if np.isfinite(ssr) else np.inf
 
@@ -261,6 +266,12 @@ class Fitter:
             raise ValueError(
                 f"{method} ended with a constant of 0 or less - start each "
                 "constant above 0"
+            )
+
+        if not np.isfinite(result.fun):
+            raise ValueError(
+                f"{method} found no constants that give a finite fit - check "
+                "that the data are finite and try other start values"
             )
 
         # Calculate fitted data with optimised parameters.
