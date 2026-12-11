@@ -280,7 +280,7 @@ class AggMixin:
         if fit_coeffs is not None:
             coeffs_raw = fit_coeffs
         else:
-            coeffs_raw, _, _, _ = np.linalg.lstsq(hmat.T, ydata.T)
+            coeffs_raw, _, _, _ = np.linalg.lstsq(hmat.T, ydata.T, rcond=-1)
 
         # Calculate data from fitted parameters
         # (will be normalised since input data was norm'd)
