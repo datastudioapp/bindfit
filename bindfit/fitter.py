@@ -23,6 +23,9 @@ class Fitter:
         The fitter function to use for optimisation
     normalise : boolean, optional
         Whether to subtract initial x values before fitting, defaults to True
+    log_space : boolean, optional
+        Whether to fit constants that must be positive as their natural log,
+        defaults to True. See `run_scipy`.
     params : dict
         Dict of initial values for parameters to pass to the fitting func
         Value of parameter keys depends on the fitting function selected
@@ -100,6 +103,8 @@ class Fitter:
         normalise=True,
         # Whether to apply dilution correction before fitting
         dilution_correction=False,
+        # Whether to fit positive constants as their natural log
+        log_space=True,
     ):
         # Data in pandas DataFrame format, with x columns set as index
         self.data = data
@@ -122,6 +127,7 @@ class Fitter:
         # Fitter options
         self.normalise = normalise
         self.dilution_correction = dilution_correction
+        self.log_space = log_space
 
         # Apply dilution correction
         # TODO: Does this belong here? Or should it only be applied temporarily
@@ -184,6 +190,15 @@ class Fitter:
             (used with save=False for Monte Carlo error calculation)
         method : `string`, optional
             The fitting method to use.
+
+        Notes
+        -----
+        With `log_space`, each parameter of a model whose parameters must be
+        positive (binding and aggregation models) is fitted as its natural
+        log. A lower bound of 0 or less then becomes no bound, so the
+        optimiser cannot stick at 0. A parameter with an initial value or
+        upper bound of 0 or less is fitted linearly. Results are always
+        linear.
         """
         # Set input data
         x = self.xdata if xdata is None else xdata
@@ -196,17 +211,37 @@ class Fitter:
             p.append(value["init"])
             b.append([value["bounds"]["min"], value["bounds"]["max"]])
 
+        method = method if method else "Nelder-Mead"
+        p, b, logs = self._optimiser_space(p, b)
+
+        def to_linear(q):
+            q = np.array(q, dtype=float)
+            with np.errstate(over="ignore", under="ignore"):
+                q[logs] = np.exp(q[logs])
+            return q
+
+        def objective(q):
+            with np.errstate(all="ignore"):
+                ssr = self.function.objective(to_linear(q), x, y, True)
+            # Non-finite SSR sorts wrongly in Nelder-Mead
+            return ssr if np.isfinite(ssr) else np.inf
+
+        options = {}
+        if method == "Nelder-Mead" and logs.any():
+            options["initial_simplex"] = self._initial_simplex(p, logs)
+
         # Run optimizer
         tic = time.perf_counter()
         result = scipy.optimize.minimize(
-            self.function.objective,
+            objective,
             p,
-            bounds=b,
-            args=(x, y, True),
-            method=method if method else "Nelder-Mead",
+            bounds=b if any(v is not None for v in np.ravel(b)) else None,
+            method=method,
             tol=1e-18,
+            options=options,
         )
         toc = time.perf_counter()
+        result.x = to_linear(result.x)
 
         # Calculate fitted data with optimised parameters.
         # Force molefraction (not free concentration) calculation for proper
@@ -265,6 +300,71 @@ class Fitter:
         else:
             # Return results dict without saving
             return results
+
+    def _optimiser_space(self, params, bounds):
+        """Return initial values and bounds in the space the optimiser uses.
+
+        Parameters
+        ----------
+        params : `list`
+            Initial parameter values, linear.
+        bounds : `list`
+            [min, max] bounds for each parameter, linear. None for no bound.
+
+        Returns
+        -------
+        params : `ndarray`
+            Initial values, as natural logs where fitted in log space.
+        bounds : `list`
+            [min, max] bounds in the same space.
+        logs : `ndarray`
+            Boolean mask of the parameters fitted in log space.
+        """
+        params = np.array(params, dtype=float)
+        bounds = [list(bound) for bound in bounds]
+
+        # Start inside the bounds, as scipy would, but without its warning
+        for i, (lower, upper) in enumerate(bounds):
+            if lower is not None:
+                params[i] = max(params[i], lower)
+            if upper is not None:
+                params[i] = min(params[i], upper)
+
+        logs = np.zeros(len(params), dtype=bool)
+        if not (self.log_space and self.function.positive):
+            return params, bounds, logs
+
+        for i, (lower, upper) in enumerate(bounds):
+            if params[i] <= 0 or (upper is not None and upper <= 0):
+                # No positive value to start from or fit within
+                continue
+            logs[i] = True
+            params[i] = np.log(params[i])
+            bounds[i] = [
+                np.log(lower) if lower is not None and lower > 0 else None,
+                np.log(upper) if upper is not None else None,
+            ]
+
+        return params, bounds, logs
+
+    @staticmethod
+    def _initial_simplex(params, logs):
+        """Return a Nelder-Mead start simplex.
+
+        Each vertex moves one parameter by 5% of its value, as scipy does for
+        linear parameters. For a log parameter this is a step of log(1.05),
+        so the simplex has the same vertices in linear units as a linear fit.
+        """
+        simplex = np.tile(params, (len(params) + 1, 1))
+        for i, value in enumerate(params):
+            if logs[i]:
+                step = np.log(1.05)
+            elif value != 0:
+                step = 0.05 * value
+            else:
+                step = 0.00025
+            simplex[i + 1, i] += step
+        return simplex
 
     def statistics(self, params, fit, coeffs, residuals):
         """Calculate fit statistics.

@@ -10,6 +10,84 @@ import bindfit.functions as fc
 from test_fit import TRUE_CONSTANTS, aggregation_nmr, titration
 
 
+def strong_titration(model, k):
+    """Make a 1:1 titration at high concentrations, with 0.01% noise."""
+    h0 = np.full(15, 1e-2)
+    g0 = np.concatenate([[0], np.geomspace(1e-3, 1.0, 14)])
+    f = getattr(fc, f"{model[:-4]}_{model[-4:]}")
+    rows, _ = f([k], (h0, g0))
+
+    rng = np.random.default_rng(0)
+    signals = rng.uniform(1, 9, (2, 2)).T @ rows
+    signals *= 1 + rng.normal(0, 1e-4, signals.shape)
+    data = pd.DataFrame(signals.T, columns=["a", "b"])
+    data.index = pd.MultiIndex.from_arrays([h0, g0], names=["Host", "Guest"])
+    return data
+
+
+@pytest.mark.parametrize(
+    "model, flavour, true, scale",
+    [
+        ("nmr1to2", "add", {"k11": 1000.0, "k12": 5.0}, 0.2),
+        ("uv1to2", "add", {"k11": 50.0, "k12": 1.0}, 0.2),
+        ("nmr2to1", "add", {"k11": 5000.0, "k21": 60.0}, 10.0),
+    ],
+)
+def test_constant_near_zero_does_not_stick_at_bound(model, flavour, true, scale):
+    data = titration(model, flavour, true, normalised=True)
+    constants = {
+        name: {"init": value * scale, "bounds": {"min": 0.0, "max": None}}
+        for name, value in true.items()
+    }
+
+    result = bindfit.fit_titration(data, model, constants, flavour=flavour)
+
+    for name, value in true.items():
+        assert result["fit"]["params"][name]["value"] == pytest.approx(value, rel=1e-4)
+
+
+def test_lbfgsb_moves_from_start_on_uv_data():
+    true = TRUE_CONSTANTS["2to1"]
+    data = titration("uv2to1", "none", true, normalised=True)
+    constants = {name: {"init": value * 1.5} for name, value in true.items()}
+
+    result = bindfit.fit_titration(data, "uv2to1", constants, method="L-BFGS-B")
+
+    for name, value in true.items():
+        assert result["fit"]["params"][name]["value"] == pytest.approx(value, rel=1e-4)
+
+
+def test_log_space_keeps_positive_lower_bound():
+    true = TRUE_CONSTANTS["1to1"]
+    constants = {"k": {"init": 3000.0, "bounds": {"min": 2000.0, "max": None}}}
+
+    result = bindfit.fit_titration(titration("nmr1to1", "none", true), "nmr1to1", constants)
+
+    assert result["fit"]["params"]["k"]["value"] == pytest.approx(2000.0, rel=1e-6)
+
+
+@pytest.mark.parametrize("init", [0.0, -50.0])
+def test_start_value_of_zero_or_less_is_fitted_linearly(init):
+    true = TRUE_CONSTANTS["1to1"]
+    constants = {"k": {"init": init, "bounds": {"min": 0.0, "max": None}}}
+
+    result = bindfit.fit_titration(titration("nmr1to1", "none", true), "nmr1to1", constants)
+
+    assert result["fit"]["params"]["k"]["value"] > 0
+
+
+def test_ic50_constants_stay_linear():
+    function = fc.construct("inhibitor")
+    fitter = bindfit.fitter.Fitter(
+        pd.DataFrame({"r": [0.0, 100.0]}, index=pd.MultiIndex.from_arrays([[1, 1], [-9, -3]])),
+        function,
+    )
+
+    _, _, logs = fitter._optimiser_space([-1.0, -6.0], [[None, None], [None, None]])
+
+    assert not logs.any()
+
+
 @pytest.mark.parametrize(
     "model, params",
     [
@@ -33,6 +111,16 @@ def test_objective_is_infinite_for_constant_of_zero_or_less(model, params):
     ssr = fc.construct(model).objective(np.array(params), x, y, scalar=True)
 
     assert ssr == np.inf
+
+
+@pytest.mark.parametrize("model", ["nmr1to1", "uv1to1"])
+@pytest.mark.parametrize("log_space", [True, False])
+def test_1to1_fit_does_not_fail_near_zero(model, log_space):
+    data = strong_titration(model, 3.0)
+
+    result = bindfit.fit_titration(data, model, {"k": {"init": 10.0}}, log_space=log_space)
+
+    assert result["fit"]["params"]["k"]["value"] == pytest.approx(3.0, rel=0.01)
 
 
 def test_constant_with_no_effect_gives_nan_errors():
