@@ -242,7 +242,7 @@ class BindingMixin:
         params = params_init
 
         for name, param, stderr in zip(
-            sorted(params_init), params_result, err
+            sorted(params_init), params_result, err, strict=True
         ):
             params[name].update(
                 {
@@ -280,7 +280,7 @@ class AggMixin:
         if fit_coeffs is not None:
             coeffs_raw = fit_coeffs
         else:
-            coeffs_raw, _, _, _ = np.linalg.lstsq(hmat.T, ydata.T)
+            coeffs_raw, _, _, _ = np.linalg.lstsq(hmat.T, ydata.T, rcond=-1)
 
         # Calculate data from fitted parameters
         # (will be normalised since input data was norm'd)
@@ -305,10 +305,16 @@ class AggMixin:
         return xdata[0]
 
     def format_coeffs(self, coeffs, ydata_init, h0_init=None):
-        # H coefficients
         coeffs = np.array(coeffs)
 
-        # TODO: Proper coefficient formatting here
+        if self.normalise:
+            # Add the excluded initial values back to each coefficient.
+            # Exact for NMR, where the two terms sum to one. For UV the terms
+            # sum to h0, so this is exact only at constant h0, as for binding.
+            initial = np.copy(ydata_init)
+            if "uv" in self.fitter and h0_init is not None:
+                initial /= h0_init
+            coeffs = coeffs + initial
 
         return coeffs
 
@@ -316,7 +322,7 @@ class AggMixin:
         params = params_init
 
         for name, param, stderr in zip(
-            sorted(params_init), params_result, err
+            sorted(params_init), params_result, err, strict=True
         ):
             if name == "ke":
                 params[name].update(
@@ -365,12 +371,10 @@ class FunctionInhibitorResponse(FunctionBinding):
         if scalar:
             return np.square(residuals).sum()
         else:
-            return (
-                yfit,
-                residuals,
-                np.zeros(1, dtype="float64"),
-                np.zeros((1, 1), dtype="float64"),
-            )
+            # No linear coefficients or species in this model
+            coeffs = np.zeros((0, yfit.shape[0]))
+            molefrac = np.zeros((0, yfit.shape[1]))
+            return yfit, residuals, coeffs, molefrac, coeffs, molefrac
 
 
 def inhibitor_response(params, xdata, *args, **kwargs):

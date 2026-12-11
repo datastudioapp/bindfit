@@ -1,3 +1,12 @@
-__all__ = ["fitter", "functions", "helpers"]
+__all__ = [
+    "fit",
+    "fitter",
+    "functions",
+    "helpers",
+    "fit_titration",
+    "fit_aggregation",
+    "fit_ic50",
+]
 
-from . import fitter, functions, helpers
+from . import fit, fitter, functions, helpers
+from .fit import fit_aggregation, fit_ic50, fit_titration

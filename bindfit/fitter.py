@@ -3,7 +3,6 @@ from itertools import product
 
 import pandas as pd
 import numpy as np
-import numpy.matlib as ml
 
 import scipy
 import scipy.optimize
@@ -81,6 +80,14 @@ class Fitter:
         "uv_3to1": ["h", "hg", "h2g", "h3g"],
         "uv_dimer": ["h", "hs", "he"],
         "uv_coek": ["h", "hs", "he"],
+    }
+
+    # Coefficient names where they differ from the species names
+    MODEL_COEFFS_NAMES = {
+        "nmr_dimer": ["monomer", "aggregate"],
+        "nmr_coek": ["monomer", "aggregate"],
+        "uv_dimer": ["monomer", "aggregate"],
+        "uv_coek": ["monomer", "aggregate"],
     }
 
     def __init__(
@@ -327,7 +334,7 @@ class Fitter:
         t = stats.t.ppf(1 - 0.025, d_free)
 
         # ci = np.array([params - t * sigma, params + t * sigma])
-        ci_percent = (t * sigma) / params * 100
+        ci_percent = (t * sigma) / np.abs(params) * 100
 
         return ci_percent
 
@@ -370,7 +377,7 @@ class Fitter:
             # Calculate error multiplier arrays matching ydata, xdata shapes
             xdata_error_arr = (
                 np.random.standard_normal(xdata.shape)
-                * ml.repmat(xdata_error, xdata.shape[1], 1).T
+                * np.tile(xdata_error, (xdata.shape[1], 1)).T
                 + 1
             )
             ydata_error_arr = (
@@ -431,6 +438,12 @@ class Fitter:
         )
 
     @property
+    def coefficient_names(self):
+        """Return the names of the fitted coefficients"""
+        name = self.function.f.__name__
+        return self.MODEL_COEFFS_NAMES.get(name, self.MODEL_COEFFS_MAP[name])
+
+    @property
     def fit_coefficients(self):
         """Return optimised coefficients table as pandas DataFrame"""
         return (
@@ -438,7 +451,7 @@ class Fitter:
             # Set index to fit column names
             .set_index(self.data.columns.rename("name"))
             # Set coefficient column names
-            .set_axis(self.MODEL_COEFFS_MAP[self.function.f.__name__], axis=1)
+            .set_axis(self.coefficient_names, axis=1)
         )
 
     @property

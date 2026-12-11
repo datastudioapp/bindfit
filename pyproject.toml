@@ -1,25 +1,28 @@
 [project]
 name = "bindfit"
-version = "0.1.1"
+version = "1.0.0"
 description = "A binding constant fitter library for Python"
+readme = "README.md"
 requires-python = ">=3.10"
 authors = [
     { name = "echus", email = "varvara@echus.co" },
 ]
 dependencies = [
-    "numpy >= 1.24.2, < 2.0",
-    "scipy >= 1.10.0, < 2.0",
-    "pandas >= 2.2, < 3.0",
+    "numpy >= 1.24.2",
+    "scipy >= 1.10.0",
+    "pandas >= 2.2",
 ]
 
 [project.urls]
-"Homepage" = "https://github.com/opendatastudio/bindfit"
-"Bug Tracker" = "https://github.com/opendatastudio/bindfit/issues"
+"Homepage" = "https://github.com/datastudioapp/bindfit"
+"Bug Tracker" = "https://github.com/datastudioapp/bindfit/issues"
 
 [project.optional-dependencies]
 development = [
     "pre-commit",
     "build",
+    "twine",
+    "pytest",
 ]
 all = ["bindfit[development]"]
 
@@ -35,3 +38,8 @@ force-exclude = '''
     \.git
 )/
 '''
+
+[tool.pytest.ini_options]
+testpaths = ["test.py", "tests"]
+pythonpath = ["."]
+filterwarnings = ["error"]
