@@ -1,6 +1,6 @@
 [project]
 name = "bindfit"
-version = "1.0.1"
+version = "1.0.2"
 description = "A binding constant fitter library for Python"
 readme = "README.md"
 requires-python = ">=3.10"
