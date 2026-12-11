@@ -23,8 +23,7 @@ def titration(model, flavour, constants, h0=None, normalised=False):
     """Make noise-free signals from the model function itself.
 
     With normalised, make signals as the first reading plus the change from
-    each complex. This is the form that normalised fits use. The "add" and
-    "stat" flavours give a different model without normalising.
+    each complex. This is the form that normalised fits use.
     """
     if h0 is None:
         h0 = np.full(20, 1e-3)
@@ -125,6 +124,44 @@ def test_titration_flavours(stoichiometry, flavour, true, experiment, normalise)
         assert result["fit"]["params"][name]["value"] == pytest.approx(value, rel=1e-3)
     assert_curve_meets_fit(result)
     assert result["options"]["flavour"] == flavour
+
+
+def additive_titration(model, flavour, constants):
+    """Make signals where HG2 or H2G changes twice as much as HG from H."""
+    h0 = np.full(20, 1e-3)
+    g0 = np.concatenate([[0], np.geomspace(1e-5, 5e-2, 19)])
+    f = getattr(fc, f"{model[:-4]}_{model[-4:]}")
+    _, species = f([constants[n] for n in sorted(constants)], (h0, g0), flavour=flavour)
+    if model.startswith("uv"):
+        species = species * h0
+
+    rng = np.random.default_rng(0)
+    scale = 1 if model.startswith("nmr") else 500
+    free = rng.uniform(1, 9, 3) * scale
+    change = rng.uniform(-2, 2, 3) * scale
+    coeffs = np.array([free, free + change, free + 2 * change])
+
+    data = pd.DataFrame((coeffs.T @ species).T, columns=["a", "b", "c"])
+    data.index = pd.MultiIndex.from_arrays([h0, g0], names=["Host", "Guest"])
+    return data, coeffs
+
+
+@pytest.mark.parametrize("normalise", [True, False])
+@pytest.mark.parametrize("experiment", ["nmr", "uv"])
+@pytest.mark.parametrize("stoichiometry, flavour, true", FLAVOUR_CASES[:4])
+def test_additive_flavours_recover_constants_and_coefficients(
+    stoichiometry, flavour, true, experiment, normalise
+):
+    model = f"{experiment}{stoichiometry}"
+    data, coeffs = additive_titration(model, flavour, true)
+
+    result = bindfit.fit_titration(
+        data, model, initial(true), flavour=flavour, normalise=normalise
+    )
+
+    for name, value in true.items():
+        assert result["fit"]["params"][name]["value"] == pytest.approx(value, rel=1e-6)
+    np.testing.assert_allclose(result["fit"]["coeffs"], coeffs, rtol=1e-6)
 
 
 @pytest.mark.parametrize("experiment", ["nmr", "uv"])
