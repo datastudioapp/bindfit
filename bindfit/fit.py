@@ -52,6 +52,8 @@ def fit_titration(
     dilute=False,
     curve_points=500,
     log_space=True,
+    ridge=False,
+    lam=3e-5,
 ):
     """Fit binding constants to an NMR or UV titration.
 
@@ -71,6 +73,8 @@ def fit_titration(
         curve_points: Number of points in the smooth fitted curve.
         log_space: Fit each constant as its natural log. Constants stay above
             zero, and a lower bound of zero or less becomes no bound.
+        ridge: Enable ridge regression for the fitted coefficients.
+        lam: Ridge strength.
 
     Returns:
         Dict with the fit, quality of fit, data and smooth curve. The fit
@@ -94,7 +98,16 @@ def fit_titration(
 
     _check_data(data, levels=2)
     fitter = _run(
-        data, model, params, flavour, method, normalise, dilute, log_space
+        data,
+        model,
+        params,
+        flavour,
+        method,
+        normalise,
+        dilute,
+        log_space,
+        ridge=ridge,
+        lam=lam,
     )
 
     host, guest = fitter.xdata
@@ -102,6 +115,7 @@ def fit_titration(
     values, molefracs = _curve(fitter, xdata)
 
     result = _summary(fitter, model, flavour, method, normalise, dilute)
+    result["options"].update(ridge=ridge, lam=lam if ridge else None)
     result["host"] = host
     result["guest"] = guest
     result["curve"] = {
@@ -299,7 +313,18 @@ def _add_index_level(data, position):
     return data
 
 
-def _run(data, key, params, flavour, method, normalise, dilute, log_space):
+def _run(
+    data,
+    key,
+    params,
+    flavour,
+    method,
+    normalise,
+    dilute,
+    log_space,
+    ridge=False,
+    lam=3e-5,
+):
     function = functions.construct(key, normalise=normalise, flavour=flavour)
     fitter = fitter_module.Fitter(
         data,
@@ -309,7 +334,7 @@ def _run(data, key, params, flavour, method, normalise, dilute, log_space):
         dilution_correction=dilute,
         log_space=log_space,
     )
-    fitter.run_scipy(params, method=method)
+    fitter.run_scipy(params, method=method, ridge=ridge, lam=lam)
     return fitter
 
 
