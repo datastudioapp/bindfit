@@ -1,8 +1,20 @@
-import pandas as pd 
+import pandas as pd
 import numpy as np
 import bindfit
 
-def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str, method: str, normalise: bool, flavour: str, dilute: bool, params: dict, ridge:bool=False, lam: float=3e-5) -> tuple[dict, bindfit.fitter.Fitter]:
+
+def run_bindfit(
+    input_file: str,
+    hostname: str,
+    guestname: str,
+    fitter_name: str,
+    method: str,
+    normalise: bool,
+    flavour: str,
+    dilute: bool,
+    params: dict,
+    fit_options=None,
+) -> tuple[dict, bindfit.fitter.Fitter]:
     """Run bindfit on a given input file.
 
     Parameters
@@ -25,6 +37,8 @@ def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str
         Flavour of fitter
     params : dict
         Fitting parameters
+    fit_options : dict, optional
+        Ridge and optimiser settings.
 
     Returns
     -------
@@ -45,10 +59,14 @@ def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str
     )
 
     fitter = bindfit.fitter.Fitter(
-        data, function, normalise=normalise, params=params, dilution_correction=dilute
+        data,
+        function,
+        normalise=normalise,
+        params=params,
+        dilution_correction=dilute,
     )
 
-    fitter.run_scipy(params, method=method, ridge=ridge, lam=lam)
+    fitter.run_scipy(params, method=method, fit_options=fit_options)
 
     summary = {
         "fitter": fitter_name,
@@ -82,6 +100,7 @@ def run_bindfit(input_file: str, hostname: str, guestname: str, fitter_name: str
     }
 
     return summary, fitter
+
 
 def assertValueInRange(self, value, target, error):
     """Check that a value is within target +/- error.
