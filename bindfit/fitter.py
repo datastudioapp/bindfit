@@ -154,6 +154,9 @@ class Fitter:
 
         # Populated on Fitter.run
         self._params_raw = None
+        self.optimiser_result = None
+        self.fit_options = None
+        self.method = None
         self.params = params  # Initialise with optimised param results
         # from previous run
         # Used with post-fit Monte Carlo calculation
@@ -164,10 +167,6 @@ class Fitter:
         self.residuals = None
         self.coeffs = None
         self.molefrac = None
-
-        # Used for ridge regression
-        self.ridge = False
-        self.lam = 3e-4
 
     def _preprocess(self, ydata):
         # Preprocess data based on Fitter options
@@ -188,15 +187,14 @@ class Fitter:
 
         return f
 
-    def run_scipy(
+    def run_scipy(  # noqa: C901
         self,
         params_init,
         save=True,
         xdata=None,
         ydata=None,
         method="Nelder-Mead",
-        ridge=False,
-        lam=3e-5,
+        fit_options=None,
     ):
         """Fit data given initial parameter guesses.
 
@@ -215,10 +213,9 @@ class Fitter:
             (used with save=False for Monte Carlo error calculation)
         method : `string`, optional
             The fitting method to use.
-        ridge : bool, optional
-            Enable ridge regression.
-        lam : float, optional
-            Ridge strength.
+        fit_options : dict, optional
+            Ridge settings (ridge, lam), tolerance (tol) and SciPy options.
+            L-BFGS-B uses scaled ftol and gtol unless overridden.
 
         Notes
         -----
@@ -240,9 +237,18 @@ class Fitter:
         x = self.xdata if xdata is None else xdata
         y = self._preprocess(self.ydata if ydata is None else ydata)
 
-        # Update ridge regression parameters
-        self.ridge = ridge
-        self.lam = lam
+        # Override with user supplied data
+        method = method or "Nelder-Mead"
+        fit_options = {
+            "ridge": False,
+            "lam": 3e-5,
+            "tol": 1e-8 if method == "Nelder-Mead" else None,
+            "options": {},
+            **(fit_options or {}),
+        }
+        fit_options["options"] = dict(fit_options["options"] or {})
+        ridge = fit_options["ridge"]
+        lam = fit_options["lam"]
         # Sort parameter dict into ordered array of parameters and bounds
         p = []
         b = []
@@ -250,7 +256,6 @@ class Fitter:
             p.append(value["init"])
             b.append([value["bounds"]["min"], value["bounds"]["max"]])
 
-        method = method if method else "Nelder-Mead"
         p, b, logs = self._optimiser_space(p, b)
 
         def to_linear(q):
@@ -271,9 +276,11 @@ class Fitter:
             # Non-finite SSR sorts wrongly in Nelder-Mead
             return ssr if np.isfinite(ssr) else np.inf
 
-        options = {}
+        options = fit_options["options"].copy()
         if method == "Nelder-Mead" and logs.any():
-            options["initial_simplex"] = self._initial_simplex(p, logs)
+            options.setdefault(
+                "initial_simplex", self._initial_simplex(p, logs)
+            )
 
         # Run optimizer
         tic = time.perf_counter()
@@ -282,7 +289,12 @@ class Fitter:
         with np.errstate(invalid="ignore"):
             if method == "L-BFGS-B":
                 result = self._run_lbfgsb(
-                    objective, p, bounds, np.sum(np.square(y))
+                    objective,
+                    p,
+                    bounds,
+                    np.sum(np.square(y)),
+                    tol=fit_options["tol"],
+                    options=options,
                 )
             else:
                 result = scipy.optimize.minimize(
@@ -290,7 +302,7 @@ class Fitter:
                     p,
                     bounds=bounds,
                     method=method,
-                    tol=1e-18,
+                    tol=fit_options["tol"],
                     options=options,
                 )
         toc = time.perf_counter()
@@ -366,19 +378,23 @@ class Fitter:
             params_init, result.x, err
         )
 
-        results["ridge"] = {"ridge_bool": ridge, "lambda": lam if ridge else None}
-
         if save:
             # Save fit results dict to object instance
             for key, value in results.items():
                 setattr(self, key, value)
+
+            self.optimiser_result = result
+            self.method = method
+            self.fit_options = fit_options
 
             # self.calc_monte_carlo(5, [0.02, 0.01], 0.005)
         else:
             # Return results dict without saving
             return results
 
-    def _run_lbfgsb(self, objective, params, bounds, data_scale):
+    def _run_lbfgsb(
+        self, objective, params, bounds, data_scale, tol=None, options=None
+    ):
         """Run L-BFGS-B with tolerances relative to the SSR.
 
         scipy's L-BFGS-B stops when (f_k - f_k+1) / max(|f_k|, |f_k+1|, 1)
@@ -416,6 +432,11 @@ class Fitter:
         result : `scipy.optimize.OptimizeResult`
             Result of the second run, with `fun` as the SSR.
         """
+        options = {
+            "ftol": self.LBFGSB_FTOL if tol is None else tol,
+            "gtol": self.LBFGSB_GTOL if tol is None else tol,
+            **(options or {}),
+        }
         floor = self.LBFGSB_SCALE_FLOOR * data_scale
         start = params
         for _ in range(2):
@@ -428,10 +449,7 @@ class Fitter:
                 method="L-BFGS-B",
                 jac="3-point",
                 bounds=bounds,
-                options={
-                    "ftol": self.LBFGSB_FTOL,
-                    "gtol": self.LBFGSB_GTOL,
-                },
+                options=options,
             )
             result.fun = result.fun * scale
             start = result.x
@@ -535,8 +553,6 @@ class Fitter:
                 scalar=False,
                 ydata_init=ydata_init,
                 fit_coeffs=coeffs,
-                ridge=self.ridge,
-                lam=self.lam,
             )
             fit_shift = self._postprocess(self.ydata, fit_shift_norm)
 

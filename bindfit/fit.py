@@ -52,8 +52,7 @@ def fit_titration(
     dilute=False,
     curve_points=500,
     log_space=True,
-    ridge=False,
-    lam=3e-5,
+    fit_options=None,
 ):
     """Fit binding constants to an NMR or UV titration.
 
@@ -73,8 +72,8 @@ def fit_titration(
         curve_points: Number of points in the smooth fitted curve.
         log_space: Fit each constant as its natural log. Constants stay above
             zero, and a lower bound of zero or less becomes no bound.
-        ridge: Enable ridge regression for the fitted coefficients.
-        lam: Ridge strength.
+        fit_options: Ridge settings (ridge, lam), tolerance (tol) and
+            additional SciPy options.
 
     Returns:
         Dict with the fit, quality of fit, data and smooth curve. The fit
@@ -106,8 +105,7 @@ def fit_titration(
         normalise,
         dilute,
         log_space,
-        ridge=ridge,
-        lam=lam,
+        fit_options=fit_options,
     )
 
     host, guest = fitter.xdata
@@ -115,7 +113,7 @@ def fit_titration(
     values, molefracs = _curve(fitter, xdata)
 
     result = _summary(fitter, model, flavour, method, normalise, dilute)
-    result["options"].update(ridge=ridge, lam=lam if ridge else None)
+    result["options"].update(fitter.fit_options, method=fitter.method)
     result["host"] = host
     result["guest"] = guest
     result["curve"] = {
@@ -322,8 +320,7 @@ def _run(
     normalise,
     dilute,
     log_space,
-    ridge=False,
-    lam=3e-5,
+    fit_options=None,
 ):
     function = functions.construct(key, normalise=normalise, flavour=flavour)
     fitter = fitter_module.Fitter(
@@ -334,7 +331,7 @@ def _run(
         dilution_correction=dilute,
         log_space=log_space,
     )
-    fitter.run_scipy(params, method=method, ridge=ridge, lam=lam)
+    fitter.run_scipy(params, method=method, fit_options=fit_options)
     return fitter
 
 
@@ -381,7 +378,8 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
             "molefrac": fitter.molefrac,
             "params": fitter.params,
             "n_y": np.asarray(fitter.fit).size,
-            "n_params": len(fitter.params) + np.asarray(fitter.coeffs_raw).size,
+            "n_params": len(fitter.params)
+            + np.asarray(fitter.coeffs_raw).size,
         },
         "qof": {
             "residuals": fitter.residuals,
@@ -389,7 +387,9 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
             "rms": helpers.rms(fitter.residuals),
             "cov": helpers.cov(fitter.ydata, fitter.residuals),
             "rms_total": helpers.rms(fitter.residuals, total=True),
-            "cov_total": helpers.cov(fitter.ydata, fitter.residuals, total=True),
+            "cov_total": helpers.cov(
+                fitter.ydata, fitter.residuals, total=True
+            ),
         },
         "time": fitter.time,
         "options": {

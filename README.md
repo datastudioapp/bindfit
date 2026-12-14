@@ -38,6 +38,19 @@ curve for plotting.
 The `stat` and `noncoop` flavours take only `k11`. `fit_aggregation()` and `fit_ic50()` work
 in the same way - their docstrings list the models and constants.
 
+### Ridge regression
+
+Ridge regression can improve a fit in a poorly constrained system, like those in higher order models
+by penalising unrealistically large chemical shifts or absorbances.
+```python
+result = fit_titration(
+    data, "nmr1to1", {"k": {"init": 100.0}},
+    fit_options={"ridge": True, "lam": 3e-5},
+)
+```
+
+Disabled by defaut. A larger `lam` creates a larger penalty.
+
 ### Bounds and log space
 
 Each constant takes optional bounds, e.g. `{"k": {"init": 100.0, "bounds": {"min": 0.0, "max":
@@ -69,6 +82,39 @@ then treats the SSR as infinite and moves away. If no constants give a finite SS
 `ValueError`. Data and concentrations must be finite.
 
 Errors are `None` when they cannot be found, e.g. when a constant has no effect on the fit.
+
+## Bootstrapping a titration
+
+Calculate bootstrap confidence intervals from a completed `Fitter`.
+
+```python
+from bindfit import functions
+from bindfit.fitter import Fitter
+from bindfit.bootstrap import Bootstrapper
+
+fitter = Fitter(data, functions.construct("nmr1to1"))
+params = {"k": {"init": 100.0, "bounds": {"min": 0.0, "max": None}}}
+fitter.run_scipy(params, fit_options={"ridge": True})
+
+bootstrap = Bootstrapper(fitter).run(
+    method="pairs", n_samples=1000, seed=42, n_jobs=4
+)
+print(bootstrap.intervals)
+```
+
+4 resampling methods are available:
+
+| Method | Description |
+| --- | --- |
+| `pairs` | Resample measurements and their concentrations with replacement |
+| `residual` | Resample residuals from measurements |
+| `wild` | Flip the sign of residuals |
+| `gaussian` | Resample with noise generated from residual std dev |
+
+The resulting bootstrap contains the distribution of binding constants, their medians and confidence intervals.
+
+The pairs and residual resampling methods are based on
+[Kazmierczak, Chew and Vander Griend (2022)](https://doi.org/10.1016/j.aca.2022.339834).
 
 ## Development environment setup with venv
 
