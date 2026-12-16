@@ -99,7 +99,14 @@ def fit_titration(
 
     host, guest = fitter.xdata
     xdata = _titration_curve_concentrations(host, guest, curve_points)
-    values, molefracs = _curve(fitter, xdata)
+
+    # Reconstruct the fitted signals after optional normalisation
+    _, molefracs = fitter.function.f(
+        fitter._params_raw, xdata, flavour=flavour
+    )
+
+    species = molefracs * xdata[0] if experiment == "uv" else molefracs
+    values = fitter.coeffs.T @ species
 
     result = _summary(fitter, model, flavour, method, normalise, dilute)
     result["host"] = host
@@ -356,7 +363,8 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
             "molefrac": fitter.molefrac,
             "params": fitter.params,
             "n_y": np.asarray(fitter.fit).size,
-            "n_params": len(fitter.params) + np.asarray(fitter.coeffs_raw).size,
+            "n_params": len(fitter.params)
+            + np.asarray(fitter.coeffs_raw).size,
         },
         "qof": {
             "residuals": fitter.residuals,
@@ -364,7 +372,9 @@ def _summary(fitter, model, flavour, method, normalise, dilute):
             "rms": helpers.rms(fitter.residuals),
             "cov": helpers.cov(fitter.ydata, fitter.residuals),
             "rms_total": helpers.rms(fitter.residuals, total=True),
-            "cov_total": helpers.cov(fitter.ydata, fitter.residuals, total=True),
+            "cov_total": helpers.cov(
+                fitter.ydata, fitter.residuals, total=True
+            ),
         },
         "time": fitter.time,
         "options": {

@@ -54,15 +54,16 @@ def rms(residuals, total=False):
         return np.sqrt(np.mean(sqr, axis=1))
 
 
-def normalise(data):
+def normalise(data, scale=1):
     """Normalise a 2D array of observations.
-
-    Subtracts initial values from observed data.
+    Subtract initial values, optionally scaled by relative concentration.
 
     Parameters
     ----------
     data : ndarray
         N x M array of N dependent variables, M observations
+    scale : ndarray | float, optional
+        Relative concentration at each observation. Defaults to 1.
 
     Returns
     -------
@@ -70,16 +71,12 @@ def normalise(data):
         N x M array of normalised input data
     """
 
-    # Create matrix of initial values to subtract from original matrix
-    initialmat = np.tile(data.T[0, :], (len(data.T), 1)).T
-    data_norm = data - initialmat
-    return data_norm
+    return data - data[:, :1] * scale
 
 
-def denormalise(data, data_norm):
+def denormalise(data, data_norm, scale=1):
     """Denormalise a dataset given original non-normalised input data.
-
-    Add back initial values to the observed data.
+    Restore the scaled initial values to the normalised data.
 
     Parameters
     ----------
@@ -87,17 +84,15 @@ def denormalise(data, data_norm):
         Original non-normalised N x M array
     data_norm : ndarray
         Normalised N x M array
+    scale : ndarray | float, optional
+        Use the same scaling factor as for normalisation. Defaults to 1.
 
     Returns
     -------
     data_denorm : ndarray
         N x M array of denormalised input data_norm
     """
-    # Create matrix of initial data values to add to fit
-    initialmat = np.tile(data[:, 0][np.newaxis].T, (1, data.shape[1]))
-    # De-normalize normalised data (add initial values back)
-    data_denorm = data_norm + initialmat
-    return data_denorm
+    return data_norm + data[:, :1] * scale
 
 
 def dilute(h0, data):

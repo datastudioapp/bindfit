@@ -34,7 +34,9 @@ def solve_species(species, k, h0, g0):
         def balance(log_h):
             h = np.exp(log_h)
             c = bound(g, h)
-            return (h + sum(n * ci for (n, _), ci in zip(species, c)) - h0) / h0
+            return (
+                h + sum(n * ci for (n, _), ci in zip(species, c)) - h0
+            ) / h0
 
         log_h = brentq(balance, np.log(h0) - 80, np.log(h0) + 1e-9, xtol=1e-15)
         return np.exp(log_h)
@@ -44,7 +46,9 @@ def solve_species(species, k, h0, g0):
         c = bound(g, free_host(g))
         return (g + sum(m * ci for (_, m), ci in zip(species, c)) - g0) / g0
 
-    g = np.exp(brentq(guest_balance, np.log(g0) - 80, np.log(g0) + 1e-9, xtol=1e-15))
+    g = np.exp(
+        brentq(guest_balance, np.log(g0) - 80, np.log(g0) + 1e-9, xtol=1e-15)
+    )
     h = free_host(g)
     return h, g, bound(g, h)
 
@@ -100,7 +104,9 @@ def test_3to1_mirrors_1to3(k, h0, g0):
     # 3:1 rows hold host bound in each species. Divide by host count to get
     # complex concentrations.
     complexes = three_to_one[1:] / np.array([[1], [2], [3]])
-    np.testing.assert_allclose(complexes / h0, one_to_three[1:] / h0, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(
+        complexes / h0, one_to_three[1:] / h0, rtol=0, atol=1e-10
+    )
 
 
 def make_titration(model, experiment, k, h0, g0, coefficients):
@@ -115,7 +121,9 @@ def make_titration(model, experiment, k, h0, g0, coefficients):
         # Absorbance from the concentration of each species
         signals = coefficients.T @ (rows / counts)
 
-    data = pd.DataFrame(signals.T, columns=[f"y{i}" for i in range(signals.shape[0])])
+    data = pd.DataFrame(
+        signals.T, columns=[f"y{i}" for i in range(signals.shape[0])]
+    )
     data["Host"] = h0
     data["Guest"] = g0
     return data.set_index(["Host", "Guest"])
@@ -136,8 +144,17 @@ RECOVERY = {
 
 COEFFICIENTS = {
     # Rows: free host, then each complex. Columns: signals.
-    "nmr": np.array([[7.0, 3.0, 1.0], [7.4, 2.5, 1.2], [8.0, 2.2, 1.6], [8.3, 2.6, 2.4]]),
-    "uv": np.array([[200.0, 50.0, 10.0], [900.0, 400.0, 30.0], [400.0, 1500.0, 80.0], [1200.0, 700.0, 900.0]]),
+    "nmr": np.array(
+        [[7.0, 3.0, 1.0], [7.4, 2.5, 1.2], [8.0, 2.2, 1.6], [8.3, 2.6, 2.4]]
+    ),
+    "uv": np.array(
+        [
+            [200.0, 50.0, 10.0],
+            [900.0, 400.0, 30.0],
+            [400.0, 1500.0, 80.0],
+            [1200.0, 700.0, 900.0],
+        ]
+    ),
 }
 
 
@@ -146,7 +163,14 @@ COEFFICIENTS = {
 @pytest.mark.parametrize("normalise", [True, False])
 def test_fit_recovers_constants(model, experiment, normalise):
     case = RECOVERY[model]
-    data = make_titration(model, experiment, case["k"], case["h0"], case["g0"], COEFFICIENTS[experiment])
+    data = make_titration(
+        model,
+        experiment,
+        case["k"],
+        case["h0"],
+        case["g0"],
+        COEFFICIENTS[experiment],
+    )
 
     names = ["k11", "k12", "k13"]
     params = {
@@ -155,9 +179,62 @@ def test_fit_recovers_constants(model, experiment, normalise):
     }
 
     function = fc.construct(f"{experiment}{model}", normalise=normalise)
-    fitter = bindfit.fitter.Fitter(data, function, params=params, normalise=normalise)
+    fitter = bindfit.fitter.Fitter(
+        data, function, params=params, normalise=normalise
+    )
     fitter.run_scipy(params, method="Nelder-Mead")
 
+    assert fitter.params is not None
     found = [fitter.params[name]["value"] for name in names]
     np.testing.assert_allclose(found, case["k"], rtol=1e-3)
-    np.testing.assert_allclose(fitter.fit, data.to_numpy().T, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(
+        fitter.fit, data.to_numpy().T, rtol=0, atol=1e-6
+    )
+
+
+@pytest.mark.parametrize("model", ["1to3", "3to1"])
+@pytest.mark.parametrize("experiment", ["nmr", "uv"])
+def test_normalisation_with_initial_complex(model, experiment):
+    """Check normalised fits when first obs isn't just H"""
+    case = RECOVERY[model]
+
+    # Nonzero initial [G]
+    h0 = np.linspace(1e-3, 5e-4, 25)
+    g0 = np.linspace(1.5e-4, case["g0"][-1], 25)
+
+    coefficients = COEFFICIENTS[experiment]
+    data = make_titration(model, experiment, case["k"], h0, g0, coefficients)
+
+    names = ["k11", "k12", "k13"] if model == "1to3" else ["k11", "k21", "k31"]
+
+    params = {
+        name: {"init": float(value) * 1.5}
+        for name, value in zip(names, case["k"])
+    }
+
+    result = bindfit.fit_titration(
+        data,
+        experiment + model,
+        params,
+        normalise=True,
+        method="L-BFGS-B",
+    )
+
+    assert isinstance(result, dict)
+
+    # Check that inding constants and fits are recovered
+    found = [result["fit"]["params"][name]["value"] for name in names]
+    np.testing.assert_allclose(found, case["k"], rtol=1e-3)
+    np.testing.assert_allclose(
+        result["fit"]["y"], data.to_numpy().T, atol=1e-6
+    )
+
+    # UV-Vis models have concs in [H] equiv.
+    # Convert reference to same basis
+    if experiment == "uv":
+        counts = np.array([1] + [n for n, _ in SPECIES[model]])[:, None]
+        coefficients = coefficients / counts
+
+    np.testing.assert_allclose(
+        result["fit"]["coeffs"], coefficients, rtol=1e-3
+    )

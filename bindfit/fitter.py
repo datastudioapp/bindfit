@@ -165,26 +165,31 @@ class Fitter:
         self.coeffs = None
         self.molefrac = None
 
-    def _preprocess(self, ydata):
-        # Preprocess data based on Fitter options
-        # Returns modified processed copy of input data
-        d = ydata
-
+    def _preprocess(self, ydata, xdata):
+        """
+        Preprocess fitted data based on Fitter options
+        Returns modified processed copy of input data
+        that accounts for normalisation
+        """
         if self.normalise:
-            d = helpers.normalise(d)
+            scale = self.function.normalisation_scale(xdata)
+            return helpers.normalise(ydata, scale)
 
-        return d
+        return ydata
 
-    def _postprocess(self, ydata, yfit):
-        # Postprocess fitted data based on Fitter options
-        f = yfit
-
+    def _postprocess(self, ydata, yfit, xdata):
+        """
+        Postprocess fitted data based on Fitter options
+        Returns modified processed copy of input data
+        that accounts for normalisation
+        """
         if self.normalise:
-            f = helpers.denormalise(ydata, yfit)
+            scale = self.function.normalisation_scale(xdata)
+            return helpers.denormalise(ydata, yfit, scale)
 
-        return f
+        return yfit
 
-    def run_scipy(
+    def run_scipy(  # noqa: C901
         self,
         params_init,
         save=True,
@@ -228,7 +233,7 @@ class Fitter:
         """
         # Set input data
         x = self.xdata if xdata is None else xdata
-        y = self._preprocess(self.ydata if ydata is None else ydata)
+        y = self._preprocess(self.ydata if ydata is None else ydata, x)
 
         # Sort parameter dict into ordered array of parameters and bounds
         p = []
@@ -324,7 +329,7 @@ class Fitter:
 
         # Postprocess (denormalise) and save fitted data
         fit = self._postprocess(
-            self.ydata if ydata is None else ydata, fit_norm
+            self.ydata if ydata is None else ydata, fit_norm, x
         )
         results["fit"] = fit
 
@@ -503,7 +508,7 @@ class Fitter:
 
             # Calculate fit with modified parameter set
             x = self.xdata
-            y = self._preprocess(self.ydata)
+            y = self._preprocess(self.ydata, x)
             ydata_init = self.ydata[:, 0]
             fit_shift_norm, _, _, _, _, _ = self.function.objective(
                 params_shift,
@@ -513,7 +518,7 @@ class Fitter:
                 ydata_init=ydata_init,
                 fit_coeffs=coeffs,
             )
-            fit_shift = self._postprocess(self.ydata, fit_shift_norm)
+            fit_shift = self._postprocess(self.ydata, fit_shift_norm, x)
 
             # Calculate partial differential
             # Flatten numerator into 1D array (TODO: is this correct?)

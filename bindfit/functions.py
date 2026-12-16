@@ -2,6 +2,7 @@
 
 
 import numpy as np
+from . import helpers
 
 
 class BaseFunction:
@@ -126,6 +127,9 @@ class BaseFunction:
     def format_params(self, params_init, params_raw, err):
         pass
 
+    def normalisation_scale(self, xdata):
+        return 1
+
 
 # =============================================================================
 # Objective function mixins
@@ -185,8 +189,8 @@ class BindingMixin:
             )
 
             if self.normalise:
-                # Don't fit first H column if initial values subtracted
-                molefrac_raw = molefrac_raw[1:]
+                scale = self.normalisation_scale(xdata)
+                molefrac_raw = helpers.normalise(molefrac_raw[1:], scale)
 
             if fit_coeffs is not None:
                 coeffs_raw = fit_coeffs
@@ -224,9 +228,12 @@ class BindingMixin:
         if scalar:
             return np.square(residuals).sum()
         else:
-            # Return full fit with formatted molefrac and coeffs
+            # Remove initially bound species
             coeffs = self.format_coeffs(
-                coeffs_raw, ydata_init=ydata_init, h0_init=xdata[0][0]
+                coeffs_raw,
+                ydata_init=ydata_init,
+                h0_init=xdata[0, 0],
+                initial_complex=molefrac[1:, 0],
             )
 
             return fit, residuals, coeffs_raw, molefrac_raw, coeffs, molefrac
@@ -236,7 +243,9 @@ class BindingMixin:
         g0 = xdata[1]
         return g0 / h0
 
-    def format_coeffs(self, coeffs, ydata_init, h0_init=None):
+    def format_coeffs(
+        self, coeffs, ydata_init, h0_init=None, initial_complex=None
+    ):
         # H coefficients
         h = np.copy(ydata_init)
         coeffs = np.array(coeffs)
@@ -249,40 +258,23 @@ class BindingMixin:
             else:
                 # First row is H, second the change from H to HG
                 coeffs = np.array(
-                    [coeffs[0], coeffs[0] + coeffs[1], coeffs[0] + coeffs[1] * 2]
+                    [
+                        coeffs[0],
+                        coeffs[0] + coeffs[1],
+                        coeffs[0] + coeffs[1] * 2,
+                    ]
                 )
 
         if self.normalise:
             if "uv" in self.fitter and h0_init is not None:
-                # Calculate coefficient for H (ydata_init/h0)
                 h /= h0_init
 
-            # Calc and add first row of coeffs using excluded initial values
-            rows = coeffs.shape[0]
-            if rows == 1:
-                # 1:1 system
-                hg = h + coeffs[0]
+            if initial_complex is not None:
+                h -= coeffs.T @ initial_complex
 
-                return np.vstack((h, hg))
-            elif rows == 2:
-                # 1:2 or 2:1 system
-                hg = h + coeffs[0]
-                hg2 = h + coeffs[1]
+            return np.vstack((h, coeffs + h))
 
-                return np.vstack((h, hg, hg2))
-
-            elif rows == 3:
-                # 1:3 system
-                hg = h + coeffs[0]
-                hg2 = h + coeffs[1]
-                hg3 = h + coeffs[2]
-
-                return np.vstack((h, hg, hg2, hg3))
-
-            else:
-                pass  # Throw error here
-        else:
-            return coeffs
+        return coeffs
 
     def format_params(self, params_init, params_result, err):
         params = params_init
@@ -298,6 +290,12 @@ class BindingMixin:
             )
 
         return params
+
+    def normalisation_scale(self, xdata):
+        if self.fitter.startswith("uv"):
+            return xdata[0] / xdata[0, 0]
+
+        return 1
 
 
 class AggMixin:
