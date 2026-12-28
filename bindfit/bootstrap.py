@@ -289,10 +289,10 @@ class Bootstrapper:
         # The normalised reference row has a fitted residual of zero
         if fitter.normalise:
             residuals = residuals[1:]
-        residuals = residuals - residuals.mean(axis=0)
 
+        mean = residuals.mean(axis=0)
         std = residuals.std(axis=0)
-        samples = predicted + rng.normal(0, std, predicted.shape)
+        samples = predicted + rng.normal(mean, std, predicted.shape)
 
         if fitter.normalise:
             samples[0] = fitter.data.iloc[0]
